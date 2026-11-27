@@ -82,34 +82,69 @@ function toneGain(volume: number): number {
   return v * v;
 }
 
+// Cada ciclo (toque + pausa) é um BufferSource novo, encadeado pelo onended (evento do
+// relógio de áudio, que não sofre o atraso de timers em segundo plano). A cada ciclo o
+// toque confere se o áudio está rodando e religa se o Chrome/Windows o suspendeu.
+// Para só quando atende, recusa, a chamada cai ou é encerrada (stopRing).
+let ringCycle = 0;
+
+function onRingCtxState(): void {
+  const ctx = ringCtx;
+  if (!ctx) return;
+  console.log('[Comunic.SIP] toque: áudio', ctx.state, ringing ? '(tocando)' : '');
+  if (ringing && ctx.state !== 'running' && ctx.state !== 'closed') ctx.resume().catch(() => { /* */ });
+}
+
+async function playRingCycle(): Promise<void> {
+  const ctx = ringCtx;
+  if (!ringing || !ctx) return;
+  if (ctx.state !== 'running') await ctx.resume().catch(() => { /* */ });
+  const buf = await loadTone(ctx, audio.ringTone);
+  if (!ringing) return; // atendeu/recusou enquanto carregava
+  ringCycle++;
+  if (ringCycle === 1 || ringCycle % 5 === 0) console.log('[Comunic.SIP] toque: ciclo', ringCycle, '· áudio', ctx.state);
+  if (!ringGainNode) {
+    ringGainNode = ctx.createGain();
+    ringGainNode.connect(ctx.destination);
+  }
+  ringGainNode.gain.value = toneGain(audio.ringVolume);
+  const src = ctx.createBufferSource();
+  src.buffer = buf;
+  src.connect(ringGainNode);
+  src.onended = () => {
+    if (ringSrc === src) ringSrc = null;
+    src.disconnect();
+    if (ringing) void playRingCycle();
+  };
+  ringSrc = src;
+  src.start();
+}
+
 async function startRing(): Promise<void> {
   if (ringing || !audio.ringEnabled) return; // já tocando, ou toque desligado
   ringing = true;
+  ringCycle = 0;
   try {
-    ringCtx = ringCtx ?? new AudioContext();
-    const ctx = ringCtx;
-    if (ctx.state === 'suspended') await ctx.resume().catch(() => { /* */ });
-    await routeTo(ctx, audio.ringId);
-    const buf = await loadTone(ctx, audio.ringTone);
-    if (!ringing) return; // atendeu/recusou enquanto carregava
-    ringGainNode = ctx.createGain();
-    ringGainNode.gain.value = toneGain(audio.ringVolume);
-    ringSrc = ctx.createBufferSource();
-    ringSrc.buffer = buf;
-    ringSrc.loop = true;
-    ringSrc.connect(ringGainNode).connect(ctx.destination);
-    ringSrc.start();
+    if (!ringCtx || ringCtx.state === 'closed') {
+      ringCtx = new AudioContext({ latencyHint: 'playback' });
+      ringCtx.addEventListener('statechange', onRingCtxState);
+    }
+    await routeTo(ringCtx, audio.ringId);
+    await playRingCycle();
   } catch (e) {
     console.warn('[Comunic.SIP] toque falhou', e);
   }
 }
 
 function stopRing(): void {
+  if (ringing) console.log('[Comunic.SIP] toque: parou após', ringCycle, 'ciclo(s)');
   ringing = false;
   if (ringSrc) {
-    try { ringSrc.stop(); } catch { /* já parado */ }
-    ringSrc.disconnect();
+    const src = ringSrc;
     ringSrc = null;
+    src.onended = null;
+    try { src.stop(); } catch { /* já parado */ }
+    src.disconnect();
   }
   ringGainNode?.disconnect();
   ringGainNode = null;

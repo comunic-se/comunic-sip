@@ -59,6 +59,7 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 - Rota de depuração `/v1/sip/signature` e o mapeamento fixo de ramais por variável de ambiente.
 
 ### Corrigido
+- **Extensão: toque parava depois do primeiro ciclo** com o Chrome em segundo plano. Agora cada ciclo do toque é disparado pelo relógio de áudio (não por timer, que o Chrome atrasa em segundo plano), confere se o áudio está rodando e religa se o Chrome/Windows o suspendeu. Toca até atender, recusar, a chamada cair ou ser encerrada. O console do offscreen registra `toque: ciclo N` e `toque: parou após N ciclo(s)` para diagnóstico.
 - **Extensão desconectava sozinha.** O token da sessão do Comunic Chat vale ~1 h e a extensão só o captava quando via uma requisição; renovações e reconexões usavam token vencido e o ramal ficava fora. Agora:
   - um monitor nas abas do Comunic Chat (`session-watch.js`) lê o token vigente da própria página e avisa a extensão (e é injetado nas abas já abertas ao instalar/atualizar);
   - um watchdog a cada minuto confere o registro e reconecta sozinho (sem derrubar chamada, com intervalo crescente entre falhas para respeitar o limite do login);
