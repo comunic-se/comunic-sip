@@ -110,7 +110,9 @@ export type ToOffscreen =
 export type ToPopup =
   | { target: 'popup'; type: 'STATUS'; status: RegStatus; detail?: string }
   | { target: 'popup'; type: 'CALL_EVENT'; event: string; call?: CallInfo }
-  | { target: 'popup'; type: 'CALL_STATE'; state: CallState };
+  | { target: 'popup'; type: 'CALL_STATE'; state: CallState }
+  // Interface já aberta e chegou click-to-call/chamada: fecha ajustes e mostra a chamada.
+  | { target: 'popup'; type: 'SHOW_CALL' };
 
 export type AnyMessage = ToBackground | ToOffscreen | ToPopup;
 

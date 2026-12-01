@@ -31,6 +31,7 @@ Depois de qualquer alteração: `npm run build` e recarregar a extensão em `chr
 - **Em ligação:** a barra de abas some.
 - **Presença:** avisa o backend (`POST /v1/presence`) quando o registro muda e a cada minuto (`chrome.alarms`), para o painel mostrar Conectado/Desconectado.
 - **Chamadas:** discador, receber (toque suave + notificação do Chrome com Atender/Recusar), mudo, espera, DTMF, transferência cega e assistida (consulta), histórico (CDR do ramal).
+- **Interface abre sozinha na chamada:** ao discar pelo click-to-call e ao receber chamada, a extensão aparece já na tela da chamada (recebida: nome do contato, Atender/Recusar). Ordem: se o popup ou a janela da extensão já estão abertos, só foca e mostra a chamada (nunca duplica, via `chrome.runtime.getContexts`); com o Chrome em primeiro plano, abre o popup (`chrome.action.openPopup()`); senão (minimizado, sem foco ou navegador abaixo do 127), abre uma janela própria (`popup.html#/chamada`, 380×600), que fecha sozinha 3 s depois que a chamada termina. Na chamada recebida a notificação com Atender/Recusar aparece sempre, junto. Sem nome do PBX, o número é procurado nos contatos do Comunic Chat (últimos 8 dígitos).
 - **Click-to-call:** no Comunic Chat, passe o mouse sobre um telefone e clique em **Ligar**; ou selecione o número e use o clique direito → **Ligar para "…" com Comunic.Chat**. Reconhece formatos brasileiros (+55, DDD com/sem parênteses, fixo e celular) e ignora datas, CPF/CNPJ, valores e campos de digitação. Disca só com o ramal registrado e sem outra chamada em andamento.
 - **Contatos:** busca por nome ou número, criar e editar (nome, telefone, e-mail), ligar. **Não há remoção** — por regra de negócio e porque a API do Helena não oferece.
 - **Ponte com o painel:** o painel de gestão (aberto dentro do Comunic Chat, em iframe) pede a sessão à extensão, então o gestor entra sem colar token. O domínio do painel precisa estar em `externally_connectable`.
@@ -65,6 +66,7 @@ Cada mensagem leva um `target` (`background`, `offscreen` ou `popup`).
 | `GET_REG` | background → offscreen | Status atual do registro (para a presença) |
 | `CLICK_TO_CALL` | página → background | Disca o número (valida, confere ramal registrado e se não há chamada); também usado pelo menu de clique direito |
 | `DIRECTORY` | popup → background | Ramais da empresa para a transferência (`GET /v1/directory`) |
+| `SHOW_CALL` | background → popup | A interface já estava aberta quando chegou click-to-call/chamada: sai dos Ajustes e mostra a chamada |
 | `PANEL_SESSION` (externa) | painel → background | O painel pede uma sessão; o background abre `/v1/panel/session` com a sessão captada |
 
 ### O que fica guardado
@@ -81,6 +83,11 @@ Cada mensagem leva um `target` (`background`, `offscreen` ou `popup`).
 - `host_permissions`: `api.wts.chat` e `api.flw.chat` (para captar a sessão).
 - `host_permissions`: `*.wts.chat` e `*.flw.chat` (o `webRequest` do login integrado só enxerga a requisição com permissão para a API **e** para a página do Comunic Chat que a fez), mais o backend e o PBX informados no build (gerados no `dist/manifest.json`). Não há permissão opcional pedida em tempo de execução.
 - `externally_connectable`: `localhost`, `127.0.0.1` e `*.comunic.chat` — quem pode pedir sessão à extensão (o painel).
+
+## Navegadores compatíveis
+- **Mínimo: Chrome/Edge 116** (`minimum_chrome_version` no manifest), por causa de `chrome.runtime.getContexts`.
+- **Popup aberto sozinho: Chrome/Edge 127+.** `chrome.action.openPopup()` chamado pelo service worker só vale para todas as extensões a partir do 127 (do 118 ao 126, só para extensões instaladas por política). Do 116 ao 126 a chamada abre na janela própria da extensão — funciona igual, só não ancora no ícone.
+- O manifest (JSON) não aceita comentário: a exigência do 127 fica documentada aqui e no `CHANGELOG.md`.
 
 ## Padrão visual
 Segue o design do Comunic Chat: fonte Inter, azul de ação `#2563eb`, fundo `#f1f5f9`, botões em pílula, ícones Heroicons de contorno. Janela de 320×420, sem rolagem nas telas de teclado e chamada (Contatos e Histórico rolam).

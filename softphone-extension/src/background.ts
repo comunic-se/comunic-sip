@@ -1,6 +1,6 @@
 // Service worker: orquestra. Cria/garante o offscreen, repassa mensagens
 // entre popup e offscreen e guarda o último status de registro e da chamada.
-import type { AnyMessage, CallState, RegSnapshot, StatusSnapshot, SdkConfig } from './shared/messages';
+import type { AnyMessage, CallState, Contact, RegSnapshot, StatusSnapshot, SdkConfig } from './shared/messages';
 import { toDialable, formatBR } from './shared/phone';
 import { BACKEND_URL } from './shared/config';
 import { DEFAULT_AUDIO, type AudioSettings } from './shared/audio';
@@ -39,10 +39,14 @@ function trackCall(state: CallState): void {
 }
 
 // ---------- Chamada na tela ----------
-// Chrome em primeiro plano: a extensão abre sozinha, já tocando (popup da extensão).
-// Chrome atrás de outra janela, minimizado ou sem foco: notificação do Chrome com o logo
-// do Comunic.Chat e Atender/Recusar. Clicar num botão (ou na notificação) executa a ação,
-// some com a notificação e traz o Chrome para a frente com a extensão aberta.
+// Click-to-call e chamada recebida abrem a interface da extensão já na tela da chamada:
+//  1. já aberta (popup ou janela da extensão)? só foca e mostra a chamada — nunca duplica;
+//  2. Chrome em primeiro plano: chrome.action.openPopup() (Chrome/Edge 127+);
+//  3. senão (minimizado, sem foco, navegador antigo): janela própria da extensão.
+// Na chamada recebida a notificação do Chrome com Atender/Recusar aparece sempre, junto.
+
+const POPUP_URL = chrome.runtime.getURL('popup.html');
+const CALL_WINDOW_URL = `${POPUP_URL}#/chamada`;
 
 /** Janela normal do Chrome que está em uso (null se o Chrome não está em primeiro plano). */
 async function focusedChromeWindow(): Promise<chrome.windows.Window | null> {
@@ -50,31 +54,47 @@ async function focusedChromeWindow(): Promise<chrome.windows.Window | null> {
   return w && w.focused && w.state !== 'minimized' ? w : null;
 }
 
-let extWindowId: number | null = null;
-chrome.windows.onRemoved.addListener((id) => { if (id === extWindowId) extWindowId = null; });
-
-/** Traz o Chrome para a frente e abre a extensão (popup; se não der, uma janelinha dela). */
-async function showExtension(): Promise<void> {
-  let w = await chrome.windows.getLastFocused({ windowTypes: ['normal'] }).catch(() => null);
-  if (!w?.id) w = await chrome.windows.create({ focused: true }).catch(() => null) ?? null;
-  if (w?.id != null) {
-    await chrome.windows.update(w.id, { focused: true, ...(w.state === 'minimized' ? { state: 'normal' as const } : {}) }).catch(() => {});
-    try {
-      await chrome.action.openPopup({ windowId: w.id });
-      return;
-    } catch { /* Chrome antigo ou janela ainda sem foco: usa a janelinha */ }
-  }
-  if (extWindowId != null) {
-    const ok = await chrome.windows.update(extWindowId, { focused: true, state: 'normal' }).then(() => true).catch(() => false);
-    if (ok) return;
-  }
-  const win = await chrome.windows.create({
-    url: chrome.runtime.getURL('popup.html'), type: 'popup', width: 336, height: 460, focused: true,
-  }).catch(() => null);
-  extWindowId = win?.id ?? null;
+/** Popups e janelas da extensão abertos agora (chrome.runtime.getContexts, Chrome 116+). */
+async function uiContexts(): Promise<chrome.runtime.ExtensionContext[]> {
+  const ctxs = await chrome.runtime
+    .getContexts({ contextTypes: ['POPUP' as chrome.runtime.ContextType, 'TAB' as chrome.runtime.ContextType] })
+    .catch(() => [] as chrome.runtime.ExtensionContext[]);
+  return ctxs.filter((c) => c.documentUrl?.startsWith(POPUP_URL));
 }
 
-let shownForCall: string | null = null; // chamada para a qual a extensão já foi aberta
+let openingUi = false;
+
+/** Mostra a interface na tela da chamada. `windowId`: janela de onde veio o pedido (click-to-call). */
+async function openCallUi(windowId?: number): Promise<void> {
+  if (openingUi) return;
+  openingUi = true;
+  try {
+    const open = await uiContexts();
+    if (open.length) {
+      const win = open.find((c) => c.contextType === ('TAB' as chrome.runtime.ContextType) && c.windowId >= 0);
+      if (win) await chrome.windows.update(win.windowId, { focused: true, state: 'normal' }).catch(() => {});
+      broadcastToPopup({ target: 'popup', type: 'SHOW_CALL' });
+      return;
+    }
+    const front = await focusedChromeWindow();
+    if (front?.id != null) {
+      try {
+        await chrome.action.openPopup({ windowId: windowId ?? front.id });
+        return;
+      } catch (e) {
+        console.log('[Comunic.SIP][ui] openPopup falhou, abrindo janela:', e);
+      }
+    }
+    await chrome.windows.create({ type: 'popup', url: CALL_WINDOW_URL, width: 380, height: 600, focused: true })
+      .catch((e) => console.log('[Comunic.SIP][ui] não abriu a janela:', e));
+  } finally {
+    openingUi = false;
+  }
+}
+
+let shownForCall: string | null = null; // chamada para a qual a interface já foi aberta
+
+const isRinging = (s: CallState) => !!(s.active && s.direction === 'inbound' && (s.callStatus === 'ringing' || s.isRing));
 
 async function updateCallNotification(state: CallState): Promise<void> {
   if (!state.active) {
@@ -84,21 +104,16 @@ async function updateCallNotification(state: CallState): Promise<void> {
     return;
   }
   const who = state.name || state.number || 'Desconhecido';
-  const incoming = state.direction === 'inbound' && (state.callStatus === 'ringing' || state.isRing);
   const icon = chrome.runtime.getURL('icon-128.png');
-  const front = await focusedChromeWindow();
 
-  if (incoming) {
-    const key = state.callId || who;
-    if (front) {
-      // Chrome na frente: a extensão aparece tocando, sem notificação.
-      chrome.notifications.clear(NOTIF_ID);
-      if (shownForCall !== key) {
-        shownForCall = key;
-        try { await chrome.action.openPopup({ windowId: front.id }); return; } catch { /* cai para a notificação */ }
-      } else return;
+  if (isRinging(state)) {
+    const key = state.callId || state.number || who;
+    if (shownForCall !== key) {
+      shownForCall = key;
+      void openCallUi();
     }
     notifButtons = ['answer', 'reject'];
+    // Mesmo id: atualizar (ex.: nome achado nos contatos) substitui a notificação, sem duplicar.
     chrome.notifications.create(NOTIF_ID, {
       type: 'basic',
       iconUrl: icon,
@@ -114,8 +129,9 @@ async function updateCallNotification(state: CallState): Promise<void> {
     return;
   }
 
-  // Em andamento: só avisa se o Chrome não está na frente (na frente, a extensão já mostra).
-  if (front) { notifButtons = []; chrome.notifications.clear(NOTIF_ID); return; }
+  // Em andamento: só avisa se nem o Chrome nem a janela da extensão estão à vista.
+  const visible = (await focusedChromeWindow()) || (await uiContexts()).length > 0;
+  if (visible) { notifButtons = []; chrome.notifications.clear(NOTIF_ID); return; }
   const label = state.callStatus === 'talking' ? 'Em conversa' : 'Chamando…';
   notifButtons = ['hangup'];
   chrome.notifications.create(NOTIF_ID, {
@@ -137,14 +153,54 @@ chrome.notifications.onButtonClicked.addListener((id, index) => {
   notifButtons = [];
   chrome.notifications.clear(NOTIF_ID);
   if (action) chrome.runtime.sendMessage({ target: 'offscreen', type: 'CALL_ACTION', action }).catch(() => {});
-  showExtension();
+  void openCallUi();
 });
-// Clique no corpo da notificação: só abre a extensão (a chamada continua tocando).
+// Clique no corpo da notificação: só mostra a interface (a chamada continua tocando).
 chrome.notifications.onClicked.addListener((id) => {
   if (id !== NOTIF_ID) return;
   chrome.notifications.clear(NOTIF_ID);
-  showExtension();
+  void openCallUi();
 });
+
+// ---------- Nome de quem liga (contatos do Comunic Chat) ----------
+// O PBX só manda o caller ID. Na chamada recebida sem nome, procura o número nos
+// contatos (via backend) uma vez por chamada e aplica o nome em todo CALL_STATE dela.
+const callNames = new Map<string, string | null>(); // chave da chamada -> nome (null = buscando / não achou)
+const callKey = (s: CallState) => s.callId || s.number || '';
+const lastDigits = (s: string | undefined, n = 8) => (s ?? '').replace(/\D/g, '').slice(-n);
+
+function withContactName(state: CallState): CallState {
+  if (!state.active) return state;
+  const name = callNames.get(callKey(state));
+  return name ? { ...state, name } : state;
+}
+
+async function lookupCaller(state: CallState): Promise<void> {
+  const key = callKey(state);
+  const num = state.number ?? '';
+  if (!key || callNames.has(key) || state.direction !== 'inbound') return;
+  if (state.name && state.name !== num) return; // o PBX já mandou um nome
+  if (num.replace(/\D/g, '').length < 8) return; // ramal interno: o PBX já identifica
+  callNames.set(key, null);
+  const r = (await searchContacts(lastDigits(num)).catch(() => null)) as { items?: Contact[] } | null;
+  const hit = r?.items?.find((c) => c.name && lastDigits(c.phoneNumber) === lastDigits(num));
+  if (!hit) return;
+  callNames.set(key, hit.name);
+  // Ainda é a mesma chamada? Republica o estado já com o nome.
+  if (lastCallState.active && callKey(lastCallState) === key) publishCallState(lastCallState);
+}
+
+/** Estado novo da chamada (vindo do offscreen): nome do contato, badge, notificação e popup. */
+function publishCallState(raw: CallState): void {
+  const state = withContactName(raw);
+  lastCallState = state;
+  trackCall(state);
+  notifyIncoming(state);
+  void updateCallNotification(state);
+  broadcastToPopup({ target: 'popup', type: 'CALL_STATE', state });
+  if (!state.active) callNames.clear();
+  else if (isRinging(state)) void lookupCaller(state);
+}
 
 async function ensureOffscreen(): Promise<void> {
   const has = await chrome.offscreen.hasDocument?.();
@@ -370,9 +426,10 @@ chrome.runtime.onInstalled.addListener(() => {
     id: C2C_MENU, title: 'Ligar para "%s" com Comunic.Chat', contexts: ['selection'], documentUrlPatterns: COMUNIC_PAGES,
   }, () => void chrome.runtime.lastError);
 });
-chrome.contextMenus.onClicked.addListener(async (info) => {
+chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   if (info.menuItemId !== C2C_MENU || !info.selectionText) return;
   const r = await clickToCall(info.selectionText);
+  if (r.ok) void openCallUi(tab?.windowId);
   const n = toDialable(info.selectionText);
   chrome.notifications.create('comunic-c2c', {
     type: 'basic', iconUrl: chrome.runtime.getURL('icon-128.png'),
@@ -519,7 +576,7 @@ function notifyIncoming(state: CallState): void {
   }
 }
 
-chrome.runtime.onMessage.addListener((raw: AnyMessage, _sender, sendResponse) => {
+chrome.runtime.onMessage.addListener((raw: AnyMessage, sender, sendResponse) => {
   if (raw.target !== 'background') return;
 
   (async () => {
@@ -554,7 +611,10 @@ chrome.runtime.onMessage.addListener((raw: AnyMessage, _sender, sendResponse) =>
         break;
       }
       case 'CLICK_TO_CALL': {
-        sendResponse(await clickToCall(raw.number));
+        const r = await clickToCall(raw.number);
+        sendResponse(r);
+        // Discou: abre a interface já na chamada, na janela da aba que pediu.
+        if (r.ok) void openCallUi(sender.tab?.windowId);
         return;
       }
       case 'DIRECTORY': {
@@ -575,7 +635,7 @@ chrome.runtime.onMessage.addListener((raw: AnyMessage, _sender, sendResponse) =>
         if (reg.status !== 'idle' || lastStatus.status === 'idle') {
           lastStatus = { status: reg.status, detail: reg.detail ?? (reg.status === lastStatus.status ? lastStatus.detail : undefined) };
         }
-        if (reg.callState) lastCallState = reg.callState;
+        if (reg.callState) lastCallState = withContactName(reg.callState);
         sendResponse({ ...lastStatus, callState: lastCallState });
         if (reg.status !== 'registered') ensureConnected('popup aberto');
         return;
@@ -600,11 +660,7 @@ chrome.runtime.onMessage.addListener((raw: AnyMessage, _sender, sendResponse) =>
         break;
       }
       case 'CALL_STATE': {
-        lastCallState = raw.state;
-        trackCall(raw.state);
-        notifyIncoming(raw.state);
-        void updateCallNotification(raw.state);
-        broadcastToPopup({ target: 'popup', type: 'CALL_STATE', state: raw.state });
+        publishCallState(raw.state);
         break;
       }
     }

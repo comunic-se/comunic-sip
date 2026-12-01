@@ -29,6 +29,9 @@ body {
   background: var(--bg);
   overflow: hidden;
 }
+/* Janela própria da extensão (aberta pelo service worker em popup.html#/chamada):
+   ocupa a janela inteira em vez do tamanho fixo do popup. */
+body.standalone { width: 100vw; height: 100vh; }
 
 /* ---------- Cabeçalho ---------- */
 .appbar {

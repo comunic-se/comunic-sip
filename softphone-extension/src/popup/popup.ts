@@ -65,6 +65,25 @@ const CALL_LABEL: Record<string, string> = {
 let extensionNumber = '';
 let timerInterval: number | undefined;
 
+// Janela própria da extensão (aberta pelo service worker quando o popup não pode abrir).
+// Ela fecha sozinha alguns segundos depois que a chamada termina; o popup normal não.
+const STANDALONE = location.hash.startsWith('#/chamada');
+const AUTO_CLOSE_MS = 3000;
+let sawCall = false;
+let closeTimer: number | undefined;
+if (STANDALONE) document.body.classList.add('standalone');
+
+function autoCloseWindow(state: CallState): void {
+  if (!STANDALONE) return;
+  if (state.active) {
+    sawCall = true;
+    clearTimeout(closeTimer);
+    closeTimer = undefined;
+  } else if (sawCall && closeTimer === undefined) {
+    closeTimer = setTimeout(() => window.close(), AUTO_CLOSE_MS) as unknown as number;
+  }
+}
+
 // ---------- Navegação entre views ----------
 function showView(name: ViewName): void {
   for (const v of VIEWS) $(`view-${v}`).hidden = v !== name;
@@ -207,6 +226,7 @@ function initial(text?: string): string {
 
 // ---------- Telas de chamada ----------
 function renderCall(state: CallState): void {
+  autoCloseWindow(state);
   setHeaderForCall(state);
   if (state.active) dialerMsg.textContent = '';
 
@@ -663,6 +683,9 @@ chrome.runtime.onMessage.addListener((raw: AnyMessage) => {
     renderStatus(raw.status, raw.detail);
   } else if (raw.type === 'CALL_STATE') {
     renderCall(raw.state);
+  } else if (raw.type === 'SHOW_CALL') {
+    // Já estava aberto: sai dos Ajustes (que escondem a barra) e a tela da chamada aparece por cima.
+    if (document.body.classList.contains('settings-open')) showView('teclado');
   } else if (raw.type === 'CALL_EVENT') {
     // Só erros aparecem pro usuário; o andamento já está no cabeçalho e na tela de chamada.
     if (raw.event === 'error') dialerMsg.textContent = String(raw.call?.state ?? 'Falha na chamada');
