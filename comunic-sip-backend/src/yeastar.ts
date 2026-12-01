@@ -242,6 +242,26 @@ export async function findExtensionsByNumber(pbx: PbxCreds, numbers: string[]): 
   return out;
 }
 
+/** Ramal pelo ID (extension/get). null se não existir. */
+export async function getExtensionById(pbx: PbxCreds, id: number): Promise<PbxExtension | null> {
+  try {
+    const r = await openapiGet(pbx, 'v1.0/extension/get', { id });
+    const e = Array.isArray(r.data) ? r.data[0] : r.data;
+    if (!e) return null;
+    return { id: Number(e.id ?? id), number: String(e.number ?? ''), name: String(e.caller_id_name ?? '') };
+  } catch (e) {
+    if (e instanceof PbxApiError && e.errcode === ERR_NOT_FOUND) return null;
+    throw e;
+  }
+}
+
+/** Nomes das playlists de música de espera (play_list/list -> play_list[].list_name). */
+export async function listMohPlaylists(pbx: PbxCreds): Promise<string[]> {
+  const r = await openapiGet(pbx, 'v1.0/play_list/list');
+  const list: any[] = Array.isArray(r.play_list) ? r.play_list : Array.isArray(r.data) ? r.data : [];
+  return list.map((p) => String(p.list_name ?? '')).filter(Boolean);
+}
+
 // ---------------------------------------------------------------------------
 // Filas (developer-guide P-Series: queue/list|get|query|search|create|update|delete)
 // ---------------------------------------------------------------------------
@@ -250,7 +270,16 @@ export async function findExtensionsByNumber(pbx: PbxCreds, numbers: string[]): 
 export const RING_STRATEGIES = ['ring_all', 'least_recent', 'fewest_calls', 'random', 'rrmemory', 'linear'] as const;
 export type RingStrategy = (typeof RING_STRATEGIES)[number];
 
-/** Todos os fail_dest da doc (o painel só libera um subconjunto; ver routes-queues). */
+/**
+ * Todos os fail_dest da doc (o painel só libera um subconjunto; ver routes-queues).
+ * Confirmado no PBX (01/12/2026, teste-filas-fase2.mjs):
+ *   - extension/ext_vm/queue/...: fail_dest_value = ID interno (número do ramal -> 40002);
+ *     ID inexistente -> 40002 "exist not exist";
+ *   - external_num: fail_dest_value = número; fail_dest_prefix = prefixo de rota ('' = nenhum);
+ *   - voltar para end_call NÃO limpa fail_dest_value: mande fail_dest_value '' junto.
+ *   - system/get_menuoptions de ivr/ring_group/call_flow/queue traz só {text: nome, value: ID},
+ *     sem o número: não serve para saber de qual empresa é o objeto.
+ */
 export const FAIL_DESTS = [
   'end_call', 'extension', 'ext_vm', 'group_vm', 'ivr', 'call_flow', 'ring_group', 'queue', 'external_num', 'play_greeting',
 ] as const;
@@ -278,6 +307,17 @@ export interface PbxQueue {
   dynamic_agent_list?: PbxQueueAgent[];
   static_agent_list?: PbxQueueAgent[];
   manager_list?: PbxQueueAgent[];
+  // Padrões de fila nova no PBX: todos 0/'' (0 = padrão do PBX / sem limite).
+  agent_timeout?: number;
+  retry_time?: number;
+  wrap_up_time?: number;
+  max_calls?: number;
+  enb_ring_in_use?: number;
+  /** 'follow_system' = música do sistema; '' = sem música; senão nome da playlist. */
+  moh?: string;
+  enb_announce_pos?: number;
+  enb_announce_hold_time?: number;
+  caller_announce_freq?: number;
   [k: string]: unknown;
 }
 

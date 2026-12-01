@@ -1,18 +1,23 @@
-// Filas do PBX (fase 1): listar, criar, editar, excluir e importar filas da empresa.
+// Filas do PBX: listar, criar, editar, excluir e importar filas da empresa.
 //
 // A configuração vive no PBX (fonte da verdade); o banco guarda só o vínculo
 // empresa -> fila (queue_link). O número da fila e os agentes precisam estar no
 // bloco de números da empresa (extension_range), que no Yeastar vale para ramal,
 // fila, grupo, IVR e fluxo de chamada.
 //
-// Comportamento do PBX confirmado em 01/12/2026 (Claude outputs/teste-filas-pbx.mjs):
+// Comportamento do PBX confirmado em 01/12/2026 (Claude outputs/teste-filas-pbx.mjs
+// e teste-filas-fase2.mjs):
 //   - create devolve { id }; número já usado por QUALQUER objeto -> 40003 com
 //     duplicate_field_list (ver describeDuplicate);
 //   - update: campo omitido fica como está; lista enviada substitui (na ordem enviada);
-//   - delete de fila inexistente -> 60001.
+//   - delete de fila inexistente -> 60001;
+//   - destino de falha pelo ID interno; voltar para end_call exige fail_dest_value ''.
 //
-// Fase 1: o destino quando ninguém atende é sempre "encerrar" (end_call) nas filas
-// criadas aqui; filas importadas mantêm o destino que já têm (o painel não o altera).
+// Destinos liberados (fase 2): encerrar, ramal, correio de voz de ramal, outra fila
+// da empresa e número externo. URA, grupo de toque e fluxo de chamada NÃO: o PBX só
+// devolve nome + ID deles, então não dá para garantir que são da empresa (PBX
+// compartilhado). Fila com um desses destinos (configurado direto no PBX) aparece
+// com o destino "do PBX" e o painel não o altera, a não ser que a pessoa escolha outro.
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { prisma } from './db.js';
 import { requireAuth, type PanelToken } from './auth.js';
@@ -22,13 +27,15 @@ import { resolveTargetCompany, extInRanges } from './routes-panel.js';
 import type { Permission } from './rbac.js';
 import {
   PbxApiError, describeDuplicate, openapiGet,
-  findExtensionsByNumber, queryQueues, getQueue, findQueueByNumber, createQueue, updateQueue, deleteQueue,
+  findExtensionsByNumber, getExtensionById, listMohPlaylists,
+  queryQueues, getQueue, findQueueByNumber, createQueue, updateQueue, deleteQueue,
   RING_STRATEGIES, MAX_WAIT_LIMIT,
   type PbxCreds, type PbxQueue, type PbxQueueAgent, type QueueAgentRef, type RingStrategy,
 } from './yeastar.js';
 
 type Range = { fromExt: string; toExt: string };
 interface Ctx { companyId: string; pbxId: string; creds: PbxCreds; ranges: Range[] }
+type Link = { id: string; pbxQueueId: number; queueNumber: string; name: string };
 
 class HttpError { constructor(readonly code: number, readonly msg: string) {} }
 
@@ -66,7 +73,72 @@ function fail(req: FastifyRequest, reply: FastifyReply, e: unknown) {
 const agentOut = (list: PbxQueueAgent[] | undefined) =>
   (list ?? []).map((a) => ({ number: String(a.text2 ?? ''), name: String(a.text ?? '') }));
 
-function queueOut(link: { id: string; pbxQueueId: number; queueNumber: string; name: string }, q: PbxQueue | undefined) {
+// ---------------------------------------------------------------------------
+// Destino quando a espera acaba / não há agentes (fail_dest)
+// ---------------------------------------------------------------------------
+
+/** Destinos que o painel escolhe (os demais só são exibidos). */
+const FAILURE_TYPES = ['end_call', 'extension', 'ext_vm', 'queue', 'external_num'] as const;
+type FailureType = (typeof FAILURE_TYPES)[number];
+interface FailureIn { type: FailureType; target?: string }
+interface FailureOut { type: string; target: string | null; label: string | null; editable: boolean }
+
+/** Cache por pedido: ID de ramal -> ramal (o PBX devolve o destino pelo ID). */
+type ExtCache = Map<number, Promise<{ number: string; name: string } | null>>;
+
+async function describeFailure(ctx: Ctx, q: PbxQueue, links: Link[], cache: ExtCache): Promise<FailureOut> {
+  const type = String(q.fail_dest ?? 'end_call') || 'end_call';
+  const value = String(q.fail_dest_value ?? '');
+  if (type === 'end_call') return { type, target: null, label: null, editable: true };
+  if (type === 'external_num') return { type, target: value, label: value, editable: true };
+  if (type === 'extension' || type === 'ext_vm') {
+    const id = Number(value);
+    if (!cache.has(id)) cache.set(id, getExtensionById(ctx.creds, id).catch(() => null));
+    const e = await cache.get(id)!;
+    // Ramal fora do bloco (configurado direto no PBX): mostra, mas não expõe nome de outro cliente.
+    if (!e || !extInRanges(e.number, ctx.ranges)) return { type, target: null, label: `ID ${value} no PBX`, editable: false };
+    return { type, target: e.number, label: e.name ? `${e.number} · ${e.name}` : e.number, editable: true };
+  }
+  if (type === 'queue') {
+    const l = links.find((x) => x.pbxQueueId === Number(value));
+    return l ? { type, target: l.queueNumber, label: `${l.queueNumber} · ${l.name}`, editable: true }
+      : { type, target: null, label: `fila ID ${value} (fora do painel)`, editable: false };
+  }
+  return { type, target: null, label: null, editable: false };
+}
+
+/** Valida o destino escolhido e devolve os campos fail_* para o PBX. */
+async function resolveFailure(ctx: Ctx, f: FailureIn, selfPbxQueueId?: number): Promise<Record<string, string>> {
+  const t = (f.target ?? '').trim();
+  switch (f.type) {
+    case 'end_call':
+      return { fail_dest: 'end_call', fail_dest_prefix: '', fail_dest_value: '' };
+    case 'extension':
+    case 'ext_vm': {
+      if (!extInRanges(t, ctx.ranges)) throw new HttpError(400, `destino: ramal ${t || '(vazio)'} fora do bloco de números da empresa`);
+      const e = (await findExtensionsByNumber(ctx.creds, [t])).get(t);
+      if (!e) throw new HttpError(400, `destino: ramal ${t} não existe no PBX`);
+      return { fail_dest: f.type, fail_dest_prefix: '', fail_dest_value: String(e.id) };
+    }
+    case 'queue': {
+      const l = await prisma.queueLink.findFirst({ where: { companyId: ctx.companyId, pbxId: ctx.pbxId, queueNumber: t } });
+      if (!l) throw new HttpError(400, `destino: a fila ${t || '(vazia)'} não é uma fila da empresa no painel`);
+      if (l.pbxQueueId === selfPbxQueueId) throw new HttpError(400, 'destino: a fila não pode mandar para ela mesma');
+      return { fail_dest: 'queue', fail_dest_prefix: '', fail_dest_value: String(l.pbxQueueId) };
+    }
+    case 'external_num': {
+      const n = t.replace(/[\s().-]/g, '');
+      if (!/^\d{8,15}$/.test(n)) throw new HttpError(400, 'destino: número externo deve ter de 8 a 15 dígitos (DDD + número)');
+      return { fail_dest: 'external_num', fail_dest_prefix: '', fail_dest_value: n };
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Saída
+// ---------------------------------------------------------------------------
+
+async function queueOut(ctx: Ctx, link: Link, q: PbxQueue | undefined, links: Link[], cache: ExtCache) {
   if (!q) {
     return { id: link.id, pbxQueueId: link.pbxQueueId, number: link.queueNumber, name: link.name, missing: true };
   }
@@ -77,12 +149,25 @@ function queueOut(link: { id: string; pbxQueueId: number; queueNumber: string; n
     name: q.name,
     ringStrategy: q.ring_strategy,
     maxWait: q.max_wait_time ?? null,
-    failDest: q.fail_dest ?? null,
+    failure: await describeFailure(ctx, q, links, cache),
+    agentTimeout: q.agent_timeout ?? 0,
+    retryTime: q.retry_time ?? 0,
+    wrapUpTime: q.wrap_up_time ?? 0,
+    maxCalls: q.max_calls ?? 0,
+    ringInUse: Boolean(q.enb_ring_in_use),
+    moh: q.moh ?? '',
+    announcePosition: Boolean(q.enb_announce_pos),
+    announceHoldTime: Boolean(q.enb_announce_hold_time),
+    announceFreq: q.caller_announce_freq ?? 0,
     staticAgents: agentOut(q.static_agent_list),
     dynamicAgents: agentOut(q.dynamic_agent_list),
     managers: agentOut(q.manager_list),
     missing: false,
   };
+}
+
+async function linksOf(companyId: string): Promise<Link[]> {
+  return prisma.queueLink.findMany({ where: { companyId }, orderBy: { queueNumber: 'asc' } });
 }
 
 // ---------------------------------------------------------------------------
@@ -94,6 +179,16 @@ interface QueueInput {
   name?: string;
   ringStrategy?: RingStrategy;
   maxWait?: number;
+  failure?: FailureIn;
+  agentTimeout?: number;
+  retryTime?: number;
+  wrapUpTime?: number;
+  maxCalls?: number;
+  ringInUse?: boolean;
+  moh?: string;
+  announcePosition?: boolean;
+  announceHoldTime?: boolean;
+  announceFreq?: number;
   staticAgents?: string[];
   dynamicAgents?: string[];
   managers?: string[];
@@ -108,6 +203,19 @@ function numberList(v: unknown, label: string): string[] | undefined {
   if (new Set(list).size !== list.length) throw new HttpError(400, `${label}: ramal repetido`);
   if (list.length > 200) throw new HttpError(400, `${label}: no máximo 200 ramais`);
   return list;
+}
+
+function intField(v: unknown, label: string, min: number, max: number): number | undefined {
+  if (v === undefined) return undefined;
+  const n = Number(v);
+  if (!Number.isInteger(n) || n < min || n > max) throw new HttpError(400, `${label}: de ${min} a ${max}`);
+  return n;
+}
+
+function boolField(v: unknown, label: string): boolean | undefined {
+  if (v === undefined) return undefined;
+  if (typeof v !== 'boolean') throw new HttpError(400, `${label}: valor inválido`);
+  return v;
 }
 
 function parseInput(b: any, creating: boolean): QueueInput {
@@ -127,17 +235,53 @@ function parseInput(b: any, creating: boolean): QueueInput {
     if (!RING_STRATEGIES.includes(s)) throw new HttpError(400, 'estratégia de toque inválida');
     out.ringStrategy = s;
   }
-  if (b.maxWait !== undefined) {
-    const w = Number(b.maxWait);
-    if (!Number.isInteger(w) || w < 0 || w > MAX_WAIT_LIMIT) throw new HttpError(400, 'tempo máximo de espera inválido');
-    out.maxWait = w;
+  out.maxWait = intField(b.maxWait, 'Espera máxima (s)', 0, MAX_WAIT_LIMIT);
+  if (b.failure !== undefined) {
+    const f = b.failure ?? {};
+    if (!FAILURE_TYPES.includes(f.type)) throw new HttpError(400, 'destino inválido');
+    out.failure = { type: f.type, target: typeof f.target === 'string' ? f.target : undefined };
   }
+  // 0 = padrão do PBX (é o que uma fila nova tem); o PBX aceita.
+  out.agentTimeout = intField(b.agentTimeout, 'Tempo de toque por agente (s)', 0, 600);
+  out.retryTime = intField(b.retryTime, 'Pausa entre agentes (s)', 0, 600);
+  out.wrapUpTime = intField(b.wrapUpTime, 'Descanso após atender (s)', 0, 3600);
+  out.maxCalls = intField(b.maxCalls, 'Máximo de pessoas esperando', 0, 9999);
+  out.ringInUse = boolField(b.ringInUse, 'Tocar em quem está em ligação');
+  if (b.moh !== undefined) {
+    if (typeof b.moh !== 'string' || b.moh.length > 64) throw new HttpError(400, 'música de espera inválida');
+    out.moh = b.moh;
+  }
+  out.announcePosition = boolField(b.announcePosition, 'Anunciar posição');
+  out.announceHoldTime = boolField(b.announceHoldTime, 'Anunciar tempo de espera');
+  out.announceFreq = intField(b.announceFreq, 'Intervalo dos anúncios (s)', 0, 999);
   out.staticAgents = numberList(b.staticAgents, 'Agentes fixos');
   out.dynamicAgents = numberList(b.dynamicAgents, 'Agentes dinâmicos');
   out.managers = numberList(b.managers, 'Gerentes');
   const both = (out.staticAgents ?? []).filter((n) => (out.dynamicAgents ?? []).includes(n));
   if (both.length) throw new HttpError(400, `ramal ${both[0]} não pode ser agente fixo e dinâmico ao mesmo tempo`);
   return out;
+}
+
+/** Campos simples do PBX (tempos, música, anúncios) a partir do que foi enviado. */
+async function optionsBody(ctx: Ctx, input: QueueInput): Promise<Record<string, unknown>> {
+  const body: Record<string, unknown> = {};
+  if (input.ringStrategy !== undefined) body.ring_strategy = input.ringStrategy;
+  if (input.maxWait !== undefined) body.max_wait_time = input.maxWait;
+  if (input.agentTimeout !== undefined) body.agent_timeout = input.agentTimeout;
+  if (input.retryTime !== undefined) body.retry_time = input.retryTime;
+  if (input.wrapUpTime !== undefined) body.wrap_up_time = input.wrapUpTime;
+  if (input.maxCalls !== undefined) body.max_calls = input.maxCalls;
+  if (input.ringInUse !== undefined) body.enb_ring_in_use = input.ringInUse ? 1 : 0;
+  if (input.announcePosition !== undefined) body.enb_announce_pos = input.announcePosition ? 1 : 0;
+  if (input.announceHoldTime !== undefined) body.enb_announce_hold_time = input.announceHoldTime ? 1 : 0;
+  if (input.announceFreq !== undefined) body.caller_announce_freq = input.announceFreq;
+  if (input.moh !== undefined) {
+    if (input.moh !== '' && input.moh !== 'follow_system' && !(await listMohPlaylists(ctx.creds)).includes(input.moh)) {
+      throw new HttpError(400, `música de espera "${input.moh}" não existe no PBX`);
+    }
+    body.moh = input.moh;
+  }
+  return body;
 }
 
 /**
@@ -194,14 +338,14 @@ export async function registerQueueRoutes(app: FastifyInstance): Promise<void> {
     const user = req.user as PanelToken;
     try {
       const ctx = await context(user, (req.query as any).companyId, 'view_queues');
-      const links = await prisma.queueLink.findMany({ where: { companyId: ctx.companyId }, orderBy: { queueNumber: 'asc' } });
+      const links = await linksOf(ctx.companyId);
       const pbxQueues = await queryQueues(ctx.creds, links.map((l) => l.pbxQueueId));
       const byId = new Map(pbxQueues.map((q) => [Number(q.id), q]));
 
       // Nome alterado direto no PBX: atualiza o vínculo (só para listar/auditar).
       for (const l of links) {
         const q = byId.get(l.pbxQueueId);
-        if (q && q.name !== l.name) await prisma.queueLink.update({ where: { id: l.id }, data: { name: q.name } });
+        if (q && q.name !== l.name) { await prisma.queueLink.update({ where: { id: l.id }, data: { name: q.name } }); l.name = q.name; }
       }
 
       // Ramais vinculados da empresa (com nome do Comunic Chat, se der para buscar).
@@ -215,11 +359,15 @@ export async function registerQueueRoutes(app: FastifyInstance): Promise<void> {
       }
 
       const manage = await resolveTargetCompany(user, ctx.companyId, 'manage_queues');
+      let playlists: string[] = [];
+      if (manage) { try { playlists = await listMohPlaylists(ctx.creds); } catch { /* opcional */ } }
+      const cache: ExtCache = new Map();
       return {
         canManage: Boolean(manage),
         ranges: ctx.ranges.map((r) => ({ from: r.fromExt, to: r.toExt })),
         extensions: extLinks.map((l) => ({ number: l.extensionNumber, name: names.get(l.helenaUserId) ?? '' })),
-        items: links.map((l) => queueOut(l, byId.get(l.pbxQueueId))),
+        playlists,
+        items: await Promise.all(links.map((l) => queueOut(ctx, l, byId.get(l.pbxQueueId), links, cache))),
       };
     } catch (e) { return fail(req, reply, e); }
   });
@@ -249,7 +397,7 @@ export async function registerQueueRoutes(app: FastifyInstance): Promise<void> {
         data: { companyId: ctx.companyId, pbxId: ctx.pbxId, pbxQueueId: id, queueNumber: String(q.number), name: q.name, createdBy: user.userId },
       });
       await audit(ctx.companyId, user.userId, 'queue_import', { number: q.number, name: q.name, pbxQueueId: id });
-      return queueOut(link, q);
+      return queueOut(ctx, link, q, await linksOf(ctx.companyId), new Map());
     } catch (e) { return fail(req, reply, e); }
   });
 
@@ -266,12 +414,13 @@ export async function registerQueueRoutes(app: FastifyInstance): Promise<void> {
         throw new HttpError(409, `a fila ${number} já existe no painel`);
       }
       const ids = await resolveAgents(ctx, input);
+      const failure = await resolveFailure(ctx, input.failure ?? { type: 'end_call' });
       const body: Record<string, unknown> = {
         number,
         name: input.name,
-        ring_strategy: input.ringStrategy,
-        fail_dest: 'end_call',
-        max_wait_time: input.maxWait ?? 0,
+        max_wait_time: 0,
+        ...(await optionsBody(ctx, input)),
+        ...failure,
         static_agent_list: refs(input.staticAgents ?? [], ids),
         dynamic_agent_list: refs(input.dynamicAgents ?? [], ids),
         manager_list: refs(input.managers ?? [], ids, undefined, false),
@@ -298,11 +447,11 @@ export async function registerQueueRoutes(app: FastifyInstance): Promise<void> {
         await deleteQueue(ctx.creds, pbxQueueId).catch(() => undefined);
         throw e;
       }
+      const { number: _n, ...rest } = input;
       await audit(ctx.companyId, user.userId, 'queue_create', {
-        number, name: input.name, ringStrategy: input.ringStrategy, maxWait: input.maxWait ?? 0,
-        staticAgents: input.staticAgents ?? [], dynamicAgents: input.dynamicAgents ?? [], managers: input.managers ?? [],
+        number, ...rest, failure: input.failure ?? { type: 'end_call' },
       });
-      return queueOut(link, (await getQueue(ctx.creds, pbxQueueId)) ?? undefined);
+      return queueOut(ctx, link, (await getQueue(ctx.creds, pbxQueueId)) ?? undefined, await linksOf(ctx.companyId), new Map());
     } catch (e) { return fail(req, reply, e); }
   });
 
@@ -327,10 +476,9 @@ export async function registerQueueRoutes(app: FastifyInstance): Promise<void> {
       if (both.length) throw new HttpError(400, `ramal ${both[0]} não pode ser agente fixo e dinâmico ao mesmo tempo`);
 
       const ids = await resolveAgents(ctx, input);
-      const body: Record<string, unknown> = {};
+      const body: Record<string, unknown> = await optionsBody(ctx, input);
       if (input.name !== undefined) body.name = input.name;
-      if (input.ringStrategy !== undefined) body.ring_strategy = input.ringStrategy;
-      if (input.maxWait !== undefined) body.max_wait_time = input.maxWait;
+      if (input.failure) Object.assign(body, await resolveFailure(ctx, input.failure, link.pbxQueueId));
       if (input.staticAgents) body.static_agent_list = refs(input.staticAgents, ids, current.static_agent_list);
       if (input.dynamicAgents) body.dynamic_agent_list = refs(input.dynamicAgents, ids, current.dynamic_agent_list);
       if (input.managers) body.manager_list = refs(input.managers, ids, undefined, false);
@@ -339,7 +487,7 @@ export async function registerQueueRoutes(app: FastifyInstance): Promise<void> {
       await updateQueue(ctx.creds, link.pbxQueueId, body);
       if (input.name !== undefined) await prisma.queueLink.update({ where: { id: link.id }, data: { name: input.name } });
       await audit(ctx.companyId, user.userId, 'queue_update', { number: link.queueNumber, ...input });
-      return queueOut({ ...link, name: input.name ?? link.name }, (await getQueue(ctx.creds, link.pbxQueueId)) ?? undefined);
+      return queueOut(ctx, { ...link, name: input.name ?? link.name }, (await getQueue(ctx.creds, link.pbxQueueId)) ?? undefined, await linksOf(ctx.companyId), new Map());
     } catch (e) { return fail(req, reply, e); }
   });
 
@@ -352,6 +500,13 @@ export async function registerQueueRoutes(app: FastifyInstance): Promise<void> {
       if (!link) throw new HttpError(404, 'fila não encontrada');
       const ctx = await context(user, link.companyId, 'manage_queues');
       if (link.companyId !== ctx.companyId) throw new HttpError(403, 'fora do seu escopo');
+      // Outra fila da empresa manda para esta? Avisa antes de quebrar o destino dela.
+      if (!keepOnPbx) {
+        const others = (await linksOf(ctx.companyId)).filter((l) => l.id !== link.id);
+        const qs = await queryQueues(ctx.creds, others.map((l) => l.pbxQueueId));
+        const dep = qs.find((q) => q.fail_dest === 'queue' && Number(q.fail_dest_value) === link.pbxQueueId);
+        if (dep) throw new HttpError(409, `a fila ${dep.number} manda chamadas para esta quando a espera acaba; troque o destino dela antes`);
+      }
       const result = keepOnPbx ? 'kept' : await deleteQueue(ctx.creds, link.pbxQueueId);
       await prisma.queueLink.delete({ where: { id: link.id } });
       await audit(ctx.companyId, user.userId, keepOnPbx ? 'queue_unlink' : 'queue_delete', {

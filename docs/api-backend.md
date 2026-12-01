@@ -84,12 +84,14 @@ A configuração da fila vive no PBX (lida e alterada pela OpenAPI do Yeastar, c
 
 | Método | Rota | Descrição |
 |---|---|---|
-| GET | `/v1/panel/queues` | `{ canManage, ranges, extensions: [{number,name}], items }`. Cada item: `id`, `number`, `name`, `ringStrategy`, `maxWait` (s; 0 = sem limite), `failDest`, `staticAgents`/`dynamicAgents`/`managers` (`[{number,name}]`, na ordem do PBX). `missing: true` se a fila foi apagada direto no PBX |
-| POST | `/v1/panel/queues` | Cria `{ number, name, ringStrategy, maxWait?, staticAgents?, dynamicAgents?, managers? }` (listas = números de ramal). Destino ao esgotar a espera: encerrar (`end_call`). **409** se o número já é usado no PBX — a mensagem diz por quem (ramal, fila, fluxo de chamada, URA…) |
+| GET | `/v1/panel/queues` | `{ canManage, ranges, extensions: [{number,name}], playlists, items }`. Cada item: `id`, `number`, `name`, `ringStrategy`, `maxWait` (s; 0 = sem limite), `failure` (`{type, target, label, editable}`), `agentTimeout`, `retryTime`, `wrapUpTime`, `maxCalls`, `ringInUse`, `moh`, `announcePosition`, `announceHoldTime`, `announceFreq`, `staticAgents`/`dynamicAgents`/`managers` (`[{number,name}]`, na ordem do PBX). `missing: true` se a fila foi apagada direto no PBX |
+| POST | `/v1/panel/queues` | Cria `{ number, name, ringStrategy, maxWait?, failure?, agentTimeout?, retryTime?, wrapUpTime?, maxCalls?, ringInUse?, moh?, announcePosition?, announceHoldTime?, announceFreq?, staticAgents?, dynamicAgents?, managers? }` (listas = números de ramal). **409** se o número já é usado no PBX — a mensagem diz por quem (ramal, fila, fluxo de chamada, URA…) |
 | PATCH | `/v1/panel/queues/:id` | Altera só os campos enviados; lista enviada substitui a atual, na ordem enviada (a habilidade de quem já estava é mantida). O número não muda |
 | DELETE | `/v1/panel/queues/:id` | Apaga a fila no PBX e tira do painel. `?keepOnPbx=1` só tira do painel |
 | GET | `/v1/panel/queues/unlinked` | Filas do PBX com número no bloco da empresa que ainda não estão no painel |
 | POST | `/v1/panel/queues/import` | `{ pbxQueueId }` — vincula uma fila existente, sem alterar o PBX |
+
+`failure` = `{ type, target }`: `end_call`; `extension` / `ext_vm` (target = número do ramal, no bloco da empresa — o backend troca pelo ID do PBX); `queue` (target = número de outra fila da empresa no painel); `external_num` (target = 8 a 15 dígitos). URA, grupo de toque e fluxo de chamada não são aceitos: o PBX só informa nome + ID deles, sem número, então não dá para garantir que são da empresa. `moh` = `follow_system` (música do sistema), `""` (sem música) ou nome de playlist do PBX. Tempos em segundos; 0 = padrão do PBX. Excluir uma fila que é destino de outra → **409**.
 
 Ramal fixo e dinâmico ao mesmo tempo → **400**. Ramal fora do bloco ou inexistente no PBX → **400**. Erro do PBX → **502** com o código. Auditoria: `queue_create`, `queue_update`, `queue_delete`, `queue_unlink`, `queue_import`.
 

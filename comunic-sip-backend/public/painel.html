@@ -268,7 +268,7 @@
             <div class="spacer"></div><span class="muted" id="fq-ranges" style="font-size:12.5px"></span>
           </div>
           <div class="card">
-            <table><thead><tr><th>Fila</th><th>Estratégia</th><th>Agentes fixos</th><th>Dinâmicos</th><th>Gerentes</th><th class="num">Espera máx.</th><th style="text-align:right" id="fq-act-th">Ações</th></tr></thead>
+            <table><thead><tr><th>Fila</th><th>Estratégia</th><th>Agentes fixos</th><th>Dinâmicos</th><th>Gerentes</th><th class="num">Espera máx.</th><th>Ao esgotar</th><th style="text-align:right" id="fq-act-th">Ações</th></tr></thead>
             <tbody id="fq-rows"></tbody></table>
           </div>
           <div class="appmsg err" id="fq-msg"></div>
@@ -390,8 +390,32 @@
             </div>
             <div class="row2">
               <div><label class="lbl" for="dq-strategy">Estratégia de toque</label><select class="field" id="dq-strategy"></select><div class="hint" id="dq-strategy-hint"></div></div>
-              <div><label class="lbl" for="dq-wait">Espera máxima (segundos)</label><input class="field" id="dq-wait" type="number" min="0" max="9999999" step="1"><div class="hint" id="dq-fail-hint">0 = sem limite. Depois disso a chamada é encerrada.</div></div>
+              <div><label class="lbl" for="dq-wait">Espera máxima (segundos)</label><input class="field" id="dq-wait" type="number" min="0" max="9999999" step="1"><div class="hint">0 = sem limite.</div></div>
             </div>
+            <div class="m-sec">Quando a espera acaba ou não há agentes</div>
+            <div class="row2">
+              <div><select class="field" id="dq-fail-type"></select></div>
+              <div id="dq-fail-target-wrap"><select class="field" id="dq-fail-ext"></select><select class="field" id="dq-fail-queue"></select><input class="field" id="dq-fail-num" inputmode="tel" placeholder="DDD + número" autocomplete="off"></div>
+            </div>
+            <div class="hint" id="dq-fail-hint" style="margin-top:-6px"></div>
+            <div class="m-sec">Toque</div>
+            <div class="row2">
+              <div><label class="lbl" for="dq-agent-timeout">Tempo tocando cada agente (s)</label><input class="field" id="dq-agent-timeout" type="number" min="0" max="600" step="1"></div>
+              <div><label class="lbl" for="dq-retry">Pausa antes do próximo agente (s)</label><input class="field" id="dq-retry" type="number" min="0" max="600" step="1"></div>
+            </div>
+            <div class="row2">
+              <div><label class="lbl" for="dq-wrapup">Descanso após atender (s)</label><input class="field" id="dq-wrapup" type="number" min="0" max="3600" step="1"></div>
+              <div><label class="lbl" for="dq-maxcalls">Máximo de pessoas esperando</label><input class="field" id="dq-maxcalls" type="number" min="0" max="9999" step="1"></div>
+            </div>
+            <div class="hint" style="margin-top:-6px">0 = padrão do PBX (no máximo de pessoas: sem limite).</div>
+            <label class="switch"><input type="checkbox" id="dq-ring-in-use"><span class="trk"></span>Tocar também para agente que já está em ligação</label>
+            <div class="m-sec">Espera</div>
+            <div class="row2">
+              <div><label class="lbl" for="dq-moh">Música de espera</label><select class="field" id="dq-moh"></select></div>
+              <div><label class="lbl" for="dq-ann-freq">Repetir anúncios a cada (s)</label><input class="field" id="dq-ann-freq" type="number" min="0" max="999" step="1"></div>
+            </div>
+            <label class="switch"><input type="checkbox" id="dq-ann-pos"><span class="trk"></span>Anunciar a posição na fila</label>
+            <label class="switch"><input type="checkbox" id="dq-ann-hold"><span class="trk"></span>Anunciar o tempo estimado de espera</label>
             <div class="m-sec">Agentes fixos</div>
             <div class="hint" style="margin-top:0">Sempre na fila. Em "Em ordem", tocam nesta sequência.</div>
             <div class="acc-list" id="dq-static"></div>
@@ -787,8 +811,11 @@ async function loadFilas(){
 }
 const agentChips=(l)=>(l&&l.length)?'<div class="gchips">'+l.map(a=>'<span class="gchip" title="'+esc(a.name||'')+'">'+esc(a.number)+'</span>').join('')+'</div>':'<span class="muted">—</span>';
 const fmtWait=(w)=>w==null?'—':(w===0?'Sem limite':(w>=60&&w%60===0?(w/60)+' min':w+' s'));
+const FAIL_LABEL={end_call:'Encerrar a chamada',extension:'Ramal',ext_vm:'Correio de voz do ramal',queue:'Outra fila',external_num:'Número externo',
+  ivr:'URA',call_flow:'Fluxo de chamada',ring_group:'Grupo de toque',group_vm:'Correio de voz de grupo',play_greeting:'Tocar mensagem'};
+const failText=(f)=>!f?'—':(f.type==='end_call'?'Encerrar':esc(FAIL_LABEL[f.type]||f.type)+(f.label?' <span class="u-sub">'+esc(f.label)+'</span>':''));
 function renderFilas(){
-  const q=($('#fq-search').value||'').trim().toLowerCase(), cols=FQ.canManage?7:6;
+  const q=($('#fq-search').value||'').trim().toLowerCase(), cols=FQ.canManage?8:7;
   const has=(l,q)=>(l||[]).some(a=>a.number.includes(q)||(a.name||'').toLowerCase().includes(q));
   const list=FQ.items.filter(x=>!q||x.number.includes(q)||(x.name||'').toLowerCase().includes(q)||has(x.staticAgents,q)||has(x.dynamicAgents,q)||has(x.managers,q));
   const rows=$('#fq-rows');
@@ -797,8 +824,8 @@ function renderFilas(){
   for(const x of list){
     const tr=document.createElement('tr');
     tr.innerHTML='<td><div class="u-name">'+esc(x.number)+' · '+esc(x.name)+'</div>'+(x.missing?'<span class="badge warn">Não existe mais no PBX</span>':'')+'</td>'+
-      (x.missing?'<td colspan="5" class="muted">—</td>':
-      '<td>'+esc(stratLabel(x.ringStrategy))+'</td><td>'+agentChips(x.staticAgents)+'</td><td>'+agentChips(x.dynamicAgents)+'</td><td>'+agentChips(x.managers)+'</td><td class="num">'+fmtWait(x.maxWait)+'</td>')+
+      (x.missing?'<td colspan="6" class="muted">—</td>':
+      '<td>'+esc(stratLabel(x.ringStrategy))+'</td><td>'+agentChips(x.staticAgents)+'</td><td>'+agentChips(x.dynamicAgents)+'</td><td>'+agentChips(x.managers)+'</td><td class="num">'+fmtWait(x.maxWait)+'</td><td>'+failText(x.failure)+'</td>')+
       (FQ.canManage?'<td><div class="row-actions"><button class="act">'+(x.missing?'Remover':'Editar')+'</button></div></td>':'');
     if(FQ.canManage) tr.querySelector('button').onclick=()=>openQueue(x);
     rows.appendChild(tr);
@@ -826,7 +853,15 @@ function openQueue(x){
   $('#dq-name').value=x?x.name:'';
   $('#dq-strategy').value=x&&x.ringStrategy?x.ringStrategy:'ring_all'; $('#dq-strategy').onchange();
   $('#dq-wait').value=x&&x.maxWait!=null?x.maxWait:(x?'':300);
-  $('#dq-fail-hint').textContent=!x||x.failDest==='end_call'||x.failDest==null?'0 = sem limite. Depois disso a chamada é encerrada.':'0 = sem limite. Depois disso vai para o destino configurado no PBX ('+x.failDest+').';
+  fillFailure(x);
+  const num=(id,v,d)=>{$(id).value=v!=null?v:d;};
+  num('#dq-agent-timeout',x&&x.agentTimeout,x?0:20); num('#dq-retry',x&&x.retryTime,x?0:5);
+  num('#dq-wrapup',x&&x.wrapUpTime,0); num('#dq-maxcalls',x&&x.maxCalls,0); num('#dq-ann-freq',x&&x.announceFreq,x?0:45);
+  $('#dq-ring-in-use').checked=!!(x&&x.ringInUse); $('#dq-ann-pos').checked=!!(x&&x.announcePosition); $('#dq-ann-hold').checked=!!(x&&x.announceHoldTime);
+  const moh=x?(x.moh||''):'follow_system', lists=(FQ.playlists||[]).slice();
+  if(moh&&moh!=='follow_system'&&!lists.includes(moh)) lists.push(moh);
+  $('#dq-moh').innerHTML='<option value="follow_system">Padrão do sistema</option><option value="">Sem música</option>'+lists.map(p=>'<option value="'+esc(p)+'">'+esc(p)+'</option>').join('');
+  $('#dq-moh').value=moh;
   DQ_STATIC=x&&x.staticAgents?x.staticAgents.map(a=>a.number):[];
   const dyn=new Set(x&&x.dynamicAgents?x.dynamicAgents.map(a=>a.number):[]), mgr=new Set(x&&x.managers?x.managers.map(a=>a.number):[]);
   const cands=queueCandidates(x);
@@ -836,6 +871,38 @@ function openQueue(x){
   $('#dq-del-wrap').style.visibility=x?'visible':'hidden';
   for(const id of ['#dq-name','#dq-strategy','#dq-wait','#dq-static-add','#dq-static-btn','#dq-save']) $(id).disabled=!!(x&&x.missing);
   $('#dlg-queue').showModal();
+}
+/* Destino ao esgotar: ramal / correio de voz / outra fila da empresa / número externo / encerrar.
+   Destino que o painel não escolhe (URA, fluxo...) aparece como "manter o do PBX". */
+function fillFailure(x){
+  const f=x&&x.failure?x.failure:{type:'end_call',editable:true};
+  const keep=!f.editable;
+  $('#dq-fail-type').innerHTML=(keep?'<option value="keep">Manter: '+esc(FAIL_LABEL[f.type]||f.type)+(f.label?' ('+esc(f.label)+')':'')+'</option>':'')+
+    ['end_call','extension','ext_vm','queue','external_num'].map(t=>'<option value="'+t+'">'+esc(FAIL_LABEL[t])+'</option>').join('');
+  $('#dq-fail-type').value=keep?'keep':f.type;
+  const cands=queueCandidates(x);
+  $('#dq-fail-ext').innerHTML=cands.map(c=>'<option value="'+esc(c.number)+'">'+esc(c.number)+(c.name?' · '+esc(c.name):'')+'</option>').join('')||'<option value="">Nenhum ramal vinculado</option>';
+  const others=FQ.items.filter(q=>!q.missing&&(!x||q.id!==x.id));
+  $('#dq-fail-queue').innerHTML=others.map(q=>'<option value="'+esc(q.number)+'">'+esc(q.number)+' · '+esc(q.name)+'</option>').join('')||'<option value="">Nenhuma outra fila no painel</option>';
+  if(f.editable&&f.target){ if(f.type==='queue') $('#dq-fail-queue').value=f.target; else if(f.type==='external_num') $('#dq-fail-num').value=f.target; else $('#dq-fail-ext').value=f.target; }
+  else $('#dq-fail-num').value='';
+  $('#dq-fail-type').dataset.orig=JSON.stringify({type:keep?'keep':f.type,target:f.target||''});
+  showFailTarget();
+}
+function showFailTarget(){
+  const t=$('#dq-fail-type').value;
+  $('#dq-fail-ext').hidden=!(t==='extension'||t==='ext_vm'); $('#dq-fail-queue').hidden=t!=='queue'; $('#dq-fail-num').hidden=t!=='external_num';
+  $('#dq-fail-hint').textContent={keep:'Configurado direto no PBX. O painel não altera, a não ser que você escolha outro destino.',
+    end_call:'A ligação cai.',extension:'Toca o ramal escolhido.',ext_vm:'Cai no correio de voz do ramal escolhido.',
+    queue:'Passa para outra fila da empresa.',external_num:'Disca para fora pela rota de saída do PBX (gera custo de ligação).'}[t]||'';
+}
+$('#dq-fail-type').onchange=showFailTarget;
+function failureValue(){
+  const t=$('#dq-fail-type').value; if(t==='keep') return null;
+  const target=t==='queue'?$('#dq-fail-queue').value:(t==='external_num'?$('#dq-fail-num').value.trim():(t==='end_call'?'':$('#dq-fail-ext').value));
+  const orig=JSON.parse($('#dq-fail-type').dataset.orig||'{}');
+  if(EDIT_Q&&orig.type===t&&(orig.target||'')===target) return null; // não mudou
+  return {type:t,target};
 }
 function renderStatic(){
   const box=$('#dq-static');
@@ -861,6 +928,12 @@ $('#dq-save').onclick=async()=>{
   const body={name:$('#dq-name').value.trim(),ringStrategy:$('#dq-strategy').value,
     staticAgents:DQ_STATIC.slice(),dynamicAgents:checkedIn('#dq-dynamic'),managers:checkedIn('#dq-managers')};
   const w=$('#dq-wait').value.trim(); if(w!=='') body.maxWait=Number(w);
+  const intv=(id,k)=>{const v=$(id).value.trim();if(v!=='')body[k]=Number(v);};
+  intv('#dq-agent-timeout','agentTimeout'); intv('#dq-retry','retryTime'); intv('#dq-wrapup','wrapUpTime'); intv('#dq-maxcalls','maxCalls'); intv('#dq-ann-freq','announceFreq');
+  body.ringInUse=$('#dq-ring-in-use').checked; body.announcePosition=$('#dq-ann-pos').checked; body.announceHoldTime=$('#dq-ann-hold').checked;
+  body.moh=$('#dq-moh').value;
+  const fv=failureValue(); if(fv) body.failure=fv;
+  if((body.announcePosition||body.announceHoldTime)&&!body.announceFreq){$('#dq-msg').textContent='Informe de quantos em quantos segundos repetir os anúncios.';return;}
   const both=body.staticAgents.find(n=>body.dynamicAgents.includes(n));
   if(both){$('#dq-msg').textContent='O ramal '+both+' está como fixo e dinâmico. Escolha um dos dois.';return;}
   btn.disabled=true; btn.textContent='Salvando…';
