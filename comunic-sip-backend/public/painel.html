@@ -184,6 +184,16 @@
   .radio-row{display:flex;gap:16px;font-size:13px} .radio-row label{display:flex;align-items:center;gap:6px;cursor:pointer}
   dialog.modal.wide{width:min(640px,calc(100vw - 32px))}
   .note-box{background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:10px 12px;font-size:12.5px;color:var(--muted)}
+  .dot.busy{background:var(--blue)}
+  .live-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(420px,1fr));gap:16px}
+  .live-card{padding:14px 16px}
+  .live-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:10px}
+  .live-stats{display:flex;gap:16px;margin-bottom:10px;flex-wrap:wrap}
+  .live-stat .v{font-size:20px;font-weight:800;color:var(--ink);font-variant-numeric:tabular-nums} .live-stat .l{font-size:11.5px;color:var(--muted);font-weight:600}
+  .live-stat.alert .v{color:var(--red)}
+  .live-card table td{padding:7px 8px} .live-card table th{padding:8px}
+  .live-card .act{height:28px;padding:0 10px;font-size:12px}
+  .live-wait{font-size:12.5px;margin-top:8px;color:var(--body)} .live-wait b{font-variant-numeric:tabular-nums}
   .readonly-note{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);background:var(--line);border-radius:999px;padding:3px 10px;margin-left:8px;vertical-align:middle}
 </style>
 </head>
@@ -260,9 +270,16 @@
         <section class="view" data-view="filas" hidden>
           <div class="page-head"><div><h1 class="page-title">Filas</h1><div class="page-sub" id="fq-sub">Filas de atendimento do PBX</div></div>
             <div class="row-actions">
+              <div class="tabs" id="fq-tabs"><button class="tab" data-tab="live">Ao vivo</button><button class="tab active" data-tab="config">Configuração</button></div>
               <button class="btn ghost" id="fq-import" hidden>Importar do PBX</button>
               <button class="btn" id="fq-new" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 4.5v15m7.5-7.5h-15"/></svg>Nova fila</button>
             </div></div>
+          <div id="fq-pane-live" hidden>
+            <div class="toolbar"><span class="muted" id="fq-live-at" style="font-size:12.5px"></span><div class="spacer"></div>
+              <span class="status"><span class="dot on"></span>Livre</span><span class="status"><span class="dot busy"></span>Em ligação / tocando</span><span class="status"><span class="dot off"></span>Pausado</span><span class="status unlinked"><span class="dot"></span>Fora da fila</span></div>
+            <div id="fq-live"></div>
+          </div>
+          <div id="fq-pane-config">
           <div class="toolbar">
             <div class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"/></svg><input id="fq-search" placeholder="Buscar fila ou ramal…" autocomplete="off" /></div>
             <div class="spacer"></div><span class="muted" id="fq-ranges" style="font-size:12.5px"></span>
@@ -270,6 +287,7 @@
           <div class="card">
             <table><thead><tr><th>Fila</th><th>Estratégia</th><th>Agentes fixos</th><th>Dinâmicos</th><th>Gerentes</th><th class="num">Espera máx.</th><th>Ao esgotar</th><th style="text-align:right" id="fq-act-th">Ações</th></tr></thead>
             <tbody id="fq-rows"></tbody></table>
+          </div>
           </div>
           <div class="appmsg err" id="fq-msg"></div>
           <div class="muted" style="font-size:12px;margin-top:10px">As filas ficam no PBX: o painel lê e altera a configuração de lá. Toda criação, alteração e exclusão fica registrada na auditoria.</div>
@@ -435,6 +453,19 @@
             </div>
             <button class="btn ghost" data-close>Cancelar</button><button class="btn" id="dq-save">Salvar</button>
           </div>
+        </dialog>
+
+        <!-- Modal: pausar agente -->
+        <dialog class="modal" id="dlg-pause">
+          <div class="m-head"><div class="m-title" id="dpa-title">Pausar</div><button class="m-close" data-close>×</button></div>
+          <div class="m-body">
+            <div><label class="lbl" for="dpa-reason">Motivo</label><select class="field" id="dpa-reason"></select></div>
+            <div><label class="lbl" for="dpa-auto">Voltar sozinho</label><select class="field" id="dpa-auto">
+              <option value="0">Não — só quando retomar</option><option value="300">Em 5 min</option><option value="900">Em 15 min</option><option value="1800">Em 30 min</option><option value="3600">Em 1 h</option></select></div>
+            <div class="hint">Pausado, o agente não recebe chamadas desta fila (as outras filas não mudam).</div>
+            <div class="err" id="dpa-msg"></div>
+          </div>
+          <div class="m-foot"><button class="btn ghost" data-close>Cancelar</button><button class="btn" id="dpa-save">Pausar</button></div>
         </dialog>
 
         <!-- Modal: importar filas do PBX -->
@@ -803,10 +834,10 @@ async function loadFilas(){
   $('#fq-msg').textContent=''; $('#fq-rows').innerHTML=empty(7,'Carregando…');
   try{
     FQ=await api('/v1/panel/queues');
-    $('#fq-new').hidden=!FQ.canManage; $('#fq-import').hidden=!FQ.canManage; $('#fq-act-th').hidden=!FQ.canManage;
+    $('#fq-act-th').hidden=!FQ.canManage;
     $('#fq-sub').innerHTML='Filas de atendimento do PBX'+(FQ.canManage?'':'<span class="readonly-note">Somente visualização</span>');
     $('#fq-ranges').textContent=FQ.ranges.length?('Bloco: '+FQ.ranges.map(r=>r.from+'–'+r.to).join(', ')):'Sem bloco de números definido';
-    renderFilas();
+    renderFilas(); setFqTab(FQ_TAB);
   }catch(e){$('#fq-rows').innerHTML='';$('#fq-msg').textContent=e.message;}
 }
 const agentChips=(l)=>(l&&l.length)?'<div class="gchips">'+l.map(a=>'<span class="gchip" title="'+esc(a.name||'')+'">'+esc(a.number)+'</span>').join('')+'</div>':'<span class="muted">—</span>';
@@ -971,6 +1002,97 @@ async function openImport(){
     }
   }catch(e){$('#qi-list').innerHTML='';$('#qi-msg').textContent=e.message;}
 }
+
+/* ---------- Filas: Ao vivo ---------- */
+let FQ_TAB='config', LIVE=null, LIVE_TIMER=null, LIVE_BUSY=false, PAUSE_T=null;
+document.querySelectorAll('#fq-tabs .tab').forEach(t=>t.onclick=()=>setFqTab(t.dataset.tab));
+function setFqTab(tab){
+  FQ_TAB=tab;
+  document.querySelectorAll('#fq-tabs .tab').forEach(t=>t.classList.toggle('active',t.dataset.tab===tab));
+  $('#fq-pane-live').hidden=tab!=='live'; $('#fq-pane-config').hidden=tab!=='config';
+  $('#fq-new').hidden=tab!=='config'||!FQ.canManage; $('#fq-import').hidden=tab!=='config'||!FQ.canManage;
+  $('#fq-msg').textContent='';
+  if(tab==='live') loadLive(true);
+}
+const liveVisible=()=>{const v=document.querySelector('.view[data-view="filas"]');return JWT&&v&&!v.hidden&&FQ_TAB==='live'&&!document.hidden;};
+// Atualiza a cada 5 s só com a aba Ao vivo aberta e a página visível.
+setInterval(()=>{if(liveVisible()) loadLive(false);},5000);
+document.addEventListener('visibilitychange',()=>{if(liveVisible()) loadLive(false);});
+async function loadLive(first){
+  if(LIVE_BUSY) return; LIVE_BUSY=true;
+  if(first&&!LIVE) $('#fq-live').innerHTML='<div class="muted" style="padding:20px">Carregando…</div>';
+  try{ LIVE=await api('/v1/panel/queues/live'); renderLive(); $('#fq-msg').textContent=''; }
+  catch(e){ $('#fq-msg').style.color=''; $('#fq-msg').textContent=e.message; }
+  finally{ LIVE_BUSY=false; }
+}
+const mmss=(s)=>{s=Math.max(0,Math.round(s||0));const h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=s%60;return (h?h+':'+String(m).padStart(2,'0'):m)+':'+String(x).padStart(2,'0');};
+const STATE_LABEL={idle:'Livre',in_call:'Em ligação',ringing:'Tocando',on_hold:'Em espera',unknown:'Indisponível'};
+function agentState(a){
+  if(!a.loggedIn) return '<span class="status unlinked"><span class="dot"></span>Fora da fila</span>';
+  if(a.paused) return '<span class="status" title="'+(a.pauseAutoSeconds?'Volta sozinho após '+Math.round(a.pauseAutoSeconds/60)+' min de pausa':'Pausado até retomar')+'"><span class="dot off"></span>Pausado'+(a.pauseReason?' · '+esc(a.pauseReason):'')+'</span>';
+  const cls=a.state==='idle'?'on':(a.state==='unknown'?'':'busy');
+  return '<span class="status'+(a.state==='unknown'?' unlinked':'')+'"'+(a.state==='unknown'?' title="Ramal desconectado ou sem registro"':'')+'><span class="dot '+cls+'"></span>'+STATE_LABEL[a.state]+'</span>';
+}
+function renderLive(){
+  const box=$('#fq-live');
+  $('#fq-live-at').textContent='Atualizado às '+new Date(LIVE.at).toLocaleTimeString('pt-BR')+' · atualiza a cada 5 s';
+  if(!LIVE.queues.length){box.innerHTML='<div class="card empty-cdr">Nenhuma fila no painel. Crie ou importe na aba Configuração.</div>';return;}
+  const manage=FQ.canManage;
+  box.innerHTML='<div class="live-grid"></div>'; const grid=box.firstChild;
+  for(const q of LIVE.queues){
+    const card=document.createElement('div'); card.className='card live-card';
+    if(q.error){card.innerHTML='<div class="u-name">'+esc(q.number)+' · '+esc(q.name)+'</div><div class="err" style="margin-top:6px">'+esc(q.error)+'</div>';grid.appendChild(card);continue;}
+    const inQ=q.agents.filter(a=>a.loggedIn), free=inQ.filter(a=>!a.paused&&a.state==='idle').length;
+    const maxWait=q.waiting.reduce((m,c)=>Math.max(m,c.seconds),0);
+    card.innerHTML='<div class="live-head"><div class="u-name">'+esc(q.number)+' · '+esc(q.name)+'</div><span class="u-sub">'+inQ.length+' de '+q.agents.length+' agentes na fila</span></div>'+
+      '<div class="live-stats">'+
+        '<div class="live-stat'+(q.waiting.length?' alert':'')+'"><div class="v">'+q.waiting.length+'</div><div class="l">Esperando'+(q.waiting.length?' · maior '+mmss(maxWait):'')+'</div></div>'+
+        '<div class="live-stat"><div class="v">'+q.active.length+'</div><div class="l">Em atendimento</div></div>'+
+        '<div class="live-stat"><div class="v">'+q.ringing.length+'</div><div class="l">Tocando</div></div>'+
+        '<div class="live-stat'+(!free&&q.waiting.length?' alert':'')+'"><div class="v">'+free+'</div><div class="l">Agentes livres</div></div></div>'+
+      '<table><thead><tr><th>Agente</th><th>Estado</th>'+(manage?'<th style="text-align:right">Ações</th>':'')+'</tr></thead><tbody></tbody></table>'+
+      (q.waiting.length?'<div class="live-wait">Na espera: '+q.waiting.map(c=>esc(c.callerName||c.callerNumber||'Desconhecido')+' <b>'+mmss(c.seconds)+'</b>').join(' · ')+'</div>':'')+
+      (q.active.length?'<div class="live-wait muted">Em atendimento: '+q.active.map(c=>esc(c.callerName||c.callerNumber)+' com '+esc(c.agentName||c.agentNumber)+' <b>'+mmss(c.seconds)+'</b>').join(' · ')+'</div>':'');
+    const tb=card.querySelector('tbody');
+    if(!q.agents.length) tb.innerHTML='<tr><td colspan="3" class="muted">Nenhum agente.</td></tr>';
+    for(const a of q.agents.slice().sort((x,y)=>x.number.localeCompare(y.number))){
+      const tr=document.createElement('tr');
+      let acts='';
+      if(manage){
+        if(a.type==='dynamic') acts+='<button class="act" data-a="'+(a.loggedIn?'logout':'login')+'">'+(a.loggedIn?'Sair':'Entrar')+'</button>';
+        if(a.loggedIn) acts+='<button class="act" data-a="'+(a.paused?'unpause':'pause')+'">'+(a.paused?'Retomar':'Pausar')+'</button>';
+      }
+      tr.innerHTML='<td><div class="u-name">'+esc(a.number)+(a.name?' · '+esc(a.name):'')+'</div><div class="u-sub">'+(a.type==='dynamic'?'Dinâmico':'Fixo')+'</div></td><td>'+agentState(a)+'</td>'+(manage?'<td><div class="row-actions">'+acts+'</div></td>':'');
+      tr.querySelectorAll('button[data-a]').forEach(b=>b.onclick=()=>{
+        if(b.dataset.a==='pause') openPause(q,a); else agentAction(q,a,b.dataset.a,{},b);
+      });
+      tb.appendChild(tr);
+    }
+    grid.appendChild(card);
+  }
+}
+async function agentAction(q,a,action,extra,btn){
+  if(btn) btn.disabled=true; $('#fq-msg').textContent='';
+  try{
+    await api('/v1/panel/queues/'+q.id+'/agents/'+encodeURIComponent(a.number),{method:'POST',body:JSON.stringify({action,...extra})});
+    await loadLive(false);
+  }catch(e){ $('#fq-msg').style.color=''; $('#fq-msg').textContent=e.message; if(btn) btn.disabled=false; throw e; }
+}
+function openPause(q,a){
+  PAUSE_T={q,a}; $('#dpa-msg').textContent='';
+  $('#dpa-title').textContent='Pausar '+a.number+(a.name?' · '+a.name:'')+' na fila '+q.number;
+  $('#dpa-reason').innerHTML='<option value="">Sem motivo</option>'+(LIVE.pauseReasons||[]).map(r=>'<option value="'+esc(r.code)+'">'+esc(r.reason)+'</option>').join('');
+  $('#dpa-auto').value='0';
+  $('#dlg-pause').showModal();
+}
+$('#dpa-save').onclick=async()=>{
+  const b=$('#dpa-save'); b.disabled=true;
+  try{
+    const extra={}; if($('#dpa-reason').value) extra.reason=$('#dpa-reason').value; const s=Number($('#dpa-auto').value); if(s) extra.autoSeconds=s;
+    await agentAction(PAUSE_T.q,PAUSE_T.a,'pause',extra,null); $('#dlg-pause').close();
+  }catch(e){ $('#dpa-msg').textContent=e.message; }
+  finally{ b.disabled=false; }
+};
 
 /* ---------- Empresas ---------- */
 let EMP_TAB='companies', COMPANIES=[], PBXS=[], EDIT_CO=null, EDIT_PBX=null;

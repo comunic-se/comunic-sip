@@ -29,6 +29,7 @@ import {
   PbxApiError, describeDuplicate, openapiGet,
   findExtensionsByNumber, getExtensionById, listMohPlaylists,
   queryQueues, getQueue, findQueueByNumber, createQueue, updateQueue, deleteQueue,
+  queueAgentStatus, queueCallStatus, listPauseReasons, queueAgentLogin, queueAgentPause,
   RING_STRATEGIES, MAX_WAIT_LIMIT,
   type PbxCreds, type PbxQueue, type PbxQueueAgent, type QueueAgentRef, type RingStrategy,
 } from './yeastar.js';
@@ -332,6 +333,61 @@ async function audit(companyId: string, actor: string, action: string, payload: 
   await prisma.auditLog.create({ data: { companyId, actor, action, payload: payload as any } });
 }
 
+// ---------------------------------------------------------------------------
+// Tempo real
+// ---------------------------------------------------------------------------
+
+const AGENT_STATE: Record<number, string> = { 0: 'unknown', 1: 'idle', 2: 'in_call', 3: 'ringing', 4: 'in_call', 5: 'on_hold' };
+const callOut = (c: { caller_number: string; caller_display_name: string; callee_number: string; callee_display_name: string; duration: number }, withAgent: boolean) => ({
+  callerNumber: String(c.caller_number ?? ''),
+  callerName: String(c.caller_display_name ?? ''),
+  ...(withAgent ? { agentNumber: String(c.callee_number ?? ''), agentName: String(c.callee_display_name ?? '') } : {}),
+  seconds: Number(c.duration ?? 0),
+});
+
+/**
+ * Painel ao vivo de todas as filas da empresa. Várias abas/pessoas olhando a mesma
+ * empresa dividem uma leitura do PBX a cada 3 s (2 chamadas da API por fila).
+ */
+const LIVE_TTL_MS = 3000;
+const liveCache = new Map<string, { at: number; data: Promise<unknown> }>();
+
+async function readLive(ctx: Ctx) {
+  const links = await linksOf(ctx.companyId);
+  const queues = await Promise.all(links.map(async (l) => {
+    try {
+      const [agents, calls] = await Promise.all([queueAgentStatus(ctx.creds, l.pbxQueueId), queueCallStatus(ctx.creds, l.pbxQueueId)]);
+      return {
+        id: l.id,
+        number: l.queueNumber,
+        name: l.name,
+        agents: agents.map((a) => ({
+          number: String(a.number),
+          name: String(a.name ?? ''),
+          type: a.agent_type === 'dynamic' ? 'dynamic' : 'static',
+          loggedIn: a.is_login === 1,
+          paused: a.is_pause === 1,
+          // O PBX mantém o motivo antigo depois de retomar: só vale com pausa.
+          pauseReason: a.is_pause === 1 ? String(a.pause_reason ?? '') : '',
+          pauseAutoSeconds: a.is_pause === 1 ? Number(a.max_threshold_for_pause_time ?? 0) : 0,
+          state: AGENT_STATE[Number(a.call_status)] ?? 'unknown',
+        })),
+        waiting: calls.waiting_list.map((c) => callOut(c, false)),
+        active: calls.active_list.map((c) => callOut(c, true)),
+        ringing: calls.ringing_list.map((c) => callOut(c, true)),
+      };
+    } catch (e) {
+      return { id: l.id, number: l.queueNumber, name: l.name, error: e instanceof PbxApiError ? e.errmsg : 'falha ao ler o PBX' };
+    }
+  }));
+  let pauseReasons: { code: string; reason: string }[] = [];
+  try { pauseReasons = await listPauseReasons(ctx.creds); } catch { /* opcional */ }
+  return { at: Date.now(), pauseReasons, queues };
+}
+
+type AgentAction = 'login' | 'logout' | 'pause' | 'unpause';
+const AGENT_ACTIONS: AgentAction[] = ['login', 'logout', 'pause', 'unpause'];
+
 export async function registerQueueRoutes(app: FastifyInstance): Promise<void> {
   // Filas da empresa, com a configuração lida do PBX, + ramais que podem ser agentes.
   app.get('/v1/panel/queues', { preHandler: requireAuth('view_queues') }, async (req, reply) => {
@@ -369,6 +425,73 @@ export async function registerQueueRoutes(app: FastifyInstance): Promise<void> {
         playlists,
         items: await Promise.all(links.map((l) => queueOut(ctx, l, byId.get(l.pbxQueueId), links, cache))),
       };
+    } catch (e) { return fail(req, reply, e); }
+  });
+
+  // Ao vivo: agentes (logado, pausado, em ligação...) e chamadas (esperando, em atendimento, tocando).
+  app.get('/v1/panel/queues/live', { preHandler: requireAuth('view_queues') }, async (req, reply) => {
+    const user = req.user as PanelToken;
+    try {
+      const ctx = await context(user, (req.query as any).companyId, 'view_queues');
+      let hit = liveCache.get(ctx.companyId);
+      if (!hit || Date.now() - hit.at > LIVE_TTL_MS) {
+        hit = { at: Date.now(), data: readLive(ctx) };
+        liveCache.set(ctx.companyId, hit);
+        hit.data.catch(() => liveCache.delete(ctx.companyId));
+      }
+      return await hit.data;
+    } catch (e) { return fail(req, reply, e); }
+  });
+
+  // Ação num agente da fila: entrar/sair (só dinâmico), pausar/retomar.
+  app.post('/v1/panel/queues/:id/agents/:number', { preHandler: requireAuth('manage_queues') }, async (req, reply) => {
+    const user = req.user as PanelToken;
+    const { id, number } = req.params as { id: string; number: string };
+    const b = (req.body ?? {}) as { action?: string; reason?: string; autoSeconds?: number };
+    try {
+      const link = await prisma.queueLink.findUnique({ where: { id } });
+      if (!link) throw new HttpError(404, 'fila não encontrada');
+      const ctx = await context(user, link.companyId, 'manage_queues');
+      if (link.companyId !== ctx.companyId) throw new HttpError(403, 'fora do seu escopo');
+      const action = b.action as AgentAction;
+      if (!AGENT_ACTIONS.includes(action)) throw new HttpError(400, 'ação inválida');
+      if (!extInRanges(number, ctx.ranges)) throw new HttpError(400, `ramal ${number} fora do bloco de números da empresa`);
+
+      // O ramal precisa ser agente desta fila (e dinâmico, para entrar/sair).
+      const q = await getQueue(ctx.creds, link.pbxQueueId);
+      if (!q) throw new HttpError(404, 'a fila não existe mais no PBX');
+      const isDynamic = agentOut(q.dynamic_agent_list).some((a) => a.number === number);
+      const isStatic = agentOut(q.static_agent_list).some((a) => a.number === number);
+      if (!isDynamic && !isStatic) throw new HttpError(400, `o ramal ${number} não é agente desta fila`);
+      if ((action === 'login' || action === 'logout') && !isDynamic) {
+        throw new HttpError(400, 'só agente dinâmico entra e sai da fila; agente fixo pode ser pausado');
+      }
+
+      const ext = (await findExtensionsByNumber(ctx.creds, [number])).get(number);
+      if (!ext) throw new HttpError(400, `ramal ${number} não existe no PBX`);
+
+      let reason: string | undefined, reasonText: string | undefined, autoSeconds: number | undefined;
+      if (action === 'pause') {
+        if (b.reason) {
+          const r = (await listPauseReasons(ctx.creds)).find((p) => p.code === b.reason);
+          if (!r) throw new HttpError(400, 'motivo de pausa inválido');
+          reason = r.code; reasonText = r.reason;
+        }
+        if (b.autoSeconds !== undefined && b.autoSeconds !== 0) {
+          const s = Number(b.autoSeconds);
+          if (!Number.isInteger(s) || s < 10 || s > 86400) throw new HttpError(400, 'volta automática: de 10 s a 24 h');
+          autoSeconds = s;
+        }
+      }
+
+      if (action === 'login' || action === 'logout') await queueAgentLogin(ctx.creds, link.pbxQueueId, [ext.id], action);
+      else await queueAgentPause(ctx.creds, link.pbxQueueId, [ext.id], action, { reason, autoSeconds });
+
+      liveCache.delete(ctx.companyId); // a próxima leitura já mostra a mudança
+      await audit(ctx.companyId, user.userId, `queue_agent_${action}`, {
+        queue: link.queueNumber, agent: number, ...(reasonText ? { reason: reasonText } : {}), ...(autoSeconds ? { autoSeconds } : {}),
+      });
+      return { ok: true };
     } catch (e) { return fail(req, reply, e); }
   });
 

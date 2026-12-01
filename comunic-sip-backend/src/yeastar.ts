@@ -379,6 +379,79 @@ export async function updateQueue(pbx: PbxCreds, id: number, body: Record<string
   await openapiPost(pbx, 'v1.0/queue/update', { ...body, id });
 }
 
+// ---------------------------------------------------------------------------
+// Filas em tempo real (queue/agent_status, queue/call_status, agent_login/pause).
+// Confirmado no PBX (01/12/2026, teste-filas-tempo-real.mjs, firmware 83.25.0.27):
+//   - fila recém-criada leva ~2,5 s para aparecer no agent_status; depois as ações
+//     refletem em < 0,1 s;
+//   - pausa com motivo (código *01...) funciona; o motivo continua em pause_reason
+//     depois de tirar a pausa (só vale com is_pause=1);
+//   - fixo pode ser pausado; login/logout de FIXO responde SUCCESS e é ignorado;
+//   - ext_id inexistente -> 60001.
+// ---------------------------------------------------------------------------
+
+/** call_status do agente: 0 desconhecido, 1 livre, 2 em ligação, 3 tocando, 4 nova chamada durante ligação, 5 em espera. */
+export interface PbxAgentStatus {
+  name: string;
+  number: string;
+  is_login: number;
+  is_pause: number;
+  call_status: number;
+  pause_reason: string;
+  agent_type: 'static' | 'dynamic' | string;
+  max_threshold_for_pause_time: number;
+  max_threshold_for_logout_time: number;
+}
+
+export interface PbxQueueCall {
+  call_id: string;
+  caller_number: string;
+  caller_display_name: string;
+  callee_number: string;
+  callee_display_name: string;
+  duration: number;
+}
+
+export interface PbxQueueCalls {
+  waiting_list: PbxQueueCall[];
+  active_list: PbxQueueCall[];
+  ringing_list: PbxQueueCall[];
+}
+
+export async function queueAgentStatus(pbx: PbxCreds, queueId: number): Promise<PbxAgentStatus[]> {
+  const r = await openapiGet(pbx, 'v1.0/queue/agent_status', { id: queueId });
+  return Array.isArray(r.data) ? r.data : [];
+}
+
+export async function queueCallStatus(pbx: PbxCreds, queueId: number): Promise<PbxQueueCalls> {
+  const r = await openapiGet(pbx, 'v1.0/queue/call_status', { id: queueId });
+  const arr = (v: unknown) => (Array.isArray(v) ? (v as PbxQueueCall[]) : []);
+  return { waiting_list: arr(r.waiting_list), active_list: arr(r.active_list), ringing_list: arr(r.ringing_list) };
+}
+
+/** Motivos de pausa do PBX (globais): code = código de serviço (*01), reason = texto. */
+export async function listPauseReasons(pbx: PbxCreds): Promise<{ code: string; reason: string }[]> {
+  const r = await openapiGet(pbx, 'v1.0/queue_pause_reason/list', { page: 1, page_size: 100 });
+  return (Array.isArray(r.data) ? r.data : []).map((p: any) => ({ code: String(p.code ?? ''), reason: String(p.reason ?? '') })).filter((p: { code: string }) => p.code);
+}
+
+/** Entra/sai da fila (só agente DINÂMICO; o PBX ignora fixo). */
+export async function queueAgentLogin(pbx: PbxCreds, queueId: number, extIds: number[], operation: 'login' | 'logout'): Promise<void> {
+  await openapiGet(pbx, 'v1.0/queue/agent_login', { queue_id: queueId, ext_ids: extIds.join(','), operation });
+}
+
+/** Pausa/retoma. autoSeconds: 0 = até retomar; >= 10 = volta sozinho. reason = código (*01). */
+export async function queueAgentPause(
+  pbx: PbxCreds, queueId: number, extIds: number[], operation: 'pause' | 'unpause', opts: { reason?: string; autoSeconds?: number } = {},
+): Promise<void> {
+  const q: Query = { queue_id: queueId, ext_ids: extIds.join(','), operation };
+  if (operation === 'pause') {
+    if (opts.reason) q.reason = opts.reason;
+    if (opts.autoSeconds) q.max_threshold_for_pause_time = opts.autoSeconds;
+  }
+  await openapiGet(pbx, 'v1.0/queue/agent_pause', q);
+}
+
 /** Exclui a fila (GET queue/delete). "Não encontrada" conta como sucesso. */
 export async function deleteQueue(pbx: PbxCreds, id: number): Promise<'deleted' | 'not_found'> {
   try {
