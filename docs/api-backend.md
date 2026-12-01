@@ -78,6 +78,21 @@ SUPER_ADMIN e PARTNER_ADMIN podem passar `companyId` (corpo ou query) para agir 
 
 Vincular e desvincular gravam `audit_log` (`extension_link` / `extension_unlink`, com autor e payload).
 
+## Painel — filas (JWT)
+
+A configuração da fila vive no PBX (lida e alterada pela OpenAPI do Yeastar, com o Client ID/Secret do PBX); o banco guarda só o vínculo empresa → fila (`queue_link`). Número da fila e agentes precisam estar no **bloco de números** da empresa (`extension_range`). Leitura exige `view_queues`; o resto, `manage_queues`. `companyId` funciona como nos ramais.
+
+| Método | Rota | Descrição |
+|---|---|---|
+| GET | `/v1/panel/queues` | `{ canManage, ranges, extensions: [{number,name}], items }`. Cada item: `id`, `number`, `name`, `ringStrategy`, `maxWait` (s; 0 = sem limite), `failDest`, `staticAgents`/`dynamicAgents`/`managers` (`[{number,name}]`, na ordem do PBX). `missing: true` se a fila foi apagada direto no PBX |
+| POST | `/v1/panel/queues` | Cria `{ number, name, ringStrategy, maxWait?, staticAgents?, dynamicAgents?, managers? }` (listas = números de ramal). Destino ao esgotar a espera: encerrar (`end_call`). **409** se o número já é usado no PBX — a mensagem diz por quem (ramal, fila, fluxo de chamada, URA…) |
+| PATCH | `/v1/panel/queues/:id` | Altera só os campos enviados; lista enviada substitui a atual, na ordem enviada (a habilidade de quem já estava é mantida). O número não muda |
+| DELETE | `/v1/panel/queues/:id` | Apaga a fila no PBX e tira do painel. `?keepOnPbx=1` só tira do painel |
+| GET | `/v1/panel/queues/unlinked` | Filas do PBX com número no bloco da empresa que ainda não estão no painel |
+| POST | `/v1/panel/queues/import` | `{ pbxQueueId }` — vincula uma fila existente, sem alterar o PBX |
+
+Ramal fixo e dinâmico ao mesmo tempo → **400**. Ramal fora do bloco ou inexistente no PBX → **400**. Erro do PBX → **502** com o código. Auditoria: `queue_create`, `queue_update`, `queue_delete`, `queue_unlink`, `queue_import`.
+
 ## Painel — empresas e PBX (JWT)
 
 Permissões: `provision_company` (SUPER_ADMIN em todas; PARTNER_ADMIN só nas empresas do seu `partnerId`) e `manage_pbx` (só SUPER_ADMIN). Segredos entram cifrados e **nunca** voltam nas respostas — a API só informa se estão configurados. Toda escrita grava `audit_log`.

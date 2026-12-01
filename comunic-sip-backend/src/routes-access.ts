@@ -26,6 +26,8 @@ import {
 const LABELS: Record<string, string> = {
   view_extensions: 'Ver ramais',
   manage_extensions: 'Alterar ramais (vincular/desvincular)',
+  view_queues: 'Ver filas',
+  manage_queues: 'Criar e alterar filas',
   view_dashboard: 'Ver dashboard',
   view_cdr: 'Ver chamadas',
   export_cdr: 'Exportar chamadas',

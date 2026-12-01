@@ -57,6 +57,8 @@ Escopos: `all` > `partner` > `company` > `department` > `self`. "—" = sem aces
 | `manage_access` (conceder permissões) | all | partner | company | — | — | — |
 | `view_extensions` | all | partner | company | company | department | self |
 | `manage_extensions` | all | partner | company | — | — | — |
+| `view_queues` | all | partner | company | company | department | — |
+| `manage_queues` (criar, alterar, excluir, importar) | all | partner | company | — | — | — |
 | `view_dashboard` | all | partner | company | company | department | self |
 | `view_cdr` | all | partner | company | company | department | self |
 | `export_cdr` | all | partner | company | — | — | — |
@@ -79,7 +81,7 @@ Cada permissão pode ser **Ligada**, **Desligada** ou **Herda**. Vale a regra **
 
 **Grupos visíveis** (tabela `user_visibility`): de quais grupos a pessoa vê chamadas, gravações e dashboard. Padrão = os grupos dela no Comunic Chat (setor) ou a empresa toda (quem tem escopo empresa). Ajustado, substitui o padrão (ex.: supervisora do Comercial vê Comercial + Financeiro). As próprias chamadas aparecem sempre.
 
-Permissões ajustáveis: ver ramais, alterar ramais, dashboard, chamadas, exportar, ouvir gravações, baixar gravações e **conceder acessos** — todas com escopo da empresa.
+Permissões ajustáveis: ver ramais, alterar ramais, ver filas, alterar filas, dashboard, chamadas, exportar, ouvir gravações, baixar gravações e **conceder acessos** — todas com escopo da empresa.
 
 Regras de segurança:
 | Regra | Por quê |
@@ -98,6 +100,7 @@ Mudança de perfil ou de setor no Comunic Chat vale no próximo login da pessoa 
 |---|---|---|
 | Ramais (ver: `view_extensions`; vincular/desvincular: `manage_extensions`) | `view_extensions` / `manage_extensions` | **pronto** — sem `manage_extensions` a tela fica "Somente visualização" |
 | Acessos (por usuário, grupo e função + grupos visíveis) — dentro de Ramais | `manage_access` | **pronto** — abas Grupos/Funções e o "Configurar" de cada pessoa só para quem concede acessos |
+| Filas (criar, editar, excluir, importar do PBX) | `view_queues` / `manage_queues` | **pronto (fase 1)** — sem `manage_queues` a tela fica "Somente visualização" |
 | Dashboard (indicadores, por dia/hora, por atendente) | `view_dashboard` | **pronto** — períodos Hoje / 7 / 30 dias; filtros por grupo e atendente |
 | Chamadas com gravações (filtros por período, tipo, status, grupo, atendente e "só com gravação"; ouvir; baixar uma; marcar várias e baixar em ZIP; exportar CSV) | `view_cdr` / `play_recording` / `download_recording` / `export_cdr` | **pronto** — a antiga tela Gravações foi absorvida |
 | Empresas (cadastro, PBX, faixas, token, ativar/desativar) | `provision_company` / `manage_pbx` | **pronto** — só aparece para SUPER/PARTNER; aba PBX só para SUPER |
@@ -114,3 +117,10 @@ Mudança de perfil ou de setor no Comunic Chat vale no próximo login da pessoa 
 - Só ramais dentro das faixas (`extension_range`) da empresa.
 - Um ramal por usuário e um usuário por ramal dentro da empresa (restrições únicas no banco).
 - Toda alteração grava `audit_log`.
+
+## Regras do módulo Filas
+- A fila vive no PBX; o painel lê e altera lá. Quem tem `view_queues` vê **todas** as filas da empresa (a configuração não é recortada por grupo).
+- Número da fila e agentes dentro do bloco de números da empresa. No Yeastar o número é único entre ramais, filas, grupos, URAs e fluxos de chamada: o painel só descobre conflito com grupo/URA/fluxo ao salvar, e a mensagem diz quem usa o número.
+- Agentes **fixos** (ordem editável; vale na estratégia "Em ordem"), **dinâmicos** (entram/saem pelo telefone) e **gerentes**. Um ramal não pode ser fixo e dinâmico ao mesmo tempo.
+- Fase 1: filas criadas pelo painel encerram a chamada quando a espera máxima acaba; filas importadas mantêm o destino que já têm no PBX.
+- **Importar do PBX** traz filas já existentes no bloco sem alterar nada. Excluir apaga no PBX (pede segundo clique) ou, com "Manter no PBX", só tira do painel.

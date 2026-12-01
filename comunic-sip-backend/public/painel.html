@@ -215,6 +215,7 @@
       <aside class="sidebar">
         <nav class="nav" id="nav">
           <button class="nav-item active" data-view="ramais"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M15 19.128a9.38 9.38 0 002.625.372 9.337 9.337 0 004.121-.952 4.125 4.125 0 00-7.533-2.493M15 19.128v-.003c0-1.113-.285-2.16-.786-3.07M15 19.128v.106A12.318 12.318 0 018.624 21c-2.331 0-4.512-.645-6.374-1.766l-.001-.109a6.375 6.375 0 0111.964-3.07M12 6.375a3.375 3.375 0 11-6.75 0 3.375 3.375 0 016.75 0zm8.25 2.25a2.625 2.625 0 11-5.25 0 2.625 2.625 0 015.25 0z"/></svg>Ramais</button>
+          <button class="nav-item" data-view="filas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8.25 6.75h12M8.25 12h12m-12 5.25h12M3.75 6.75h.007v.008H3.75V6.75zm.375 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zM3.75 12h.007v.008H3.75V12zm.375 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm-.375 5.25h.007v.008H3.75v-.008zm.375 0a.375.375 0 11-.75 0 .375.375 0 01.75 0z"/></svg>Filas</button>
           <button class="nav-item" data-view="dashboard"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 013 19.875v-6.75zM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V8.625zM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V4.125z"/></svg>Dashboard</button>
           <button class="nav-item" data-view="chamadas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6v6h4.5M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>Chamadas</button>
           <button class="nav-item" data-view="empresas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3.75 21h16.5M4.5 3h15M5.25 3v18m13.5-18v18M9 6.75h1.5m-1.5 3h1.5m-1.5 3h1.5m3-6H15m-1.5 3H15m-1.5 3H15M9 21v-3.375c0-.621.504-1.125 1.125-1.125h3.75c.621 0 1.125.504 1.125 1.125V21"/></svg>Empresas</button>
@@ -253,6 +254,25 @@
             <div class="card" style="overflow-x:auto"><table><thead id="prf-head"></thead><tbody id="prf-rows"></tbody></table></div>
           </div>
           <div class="appmsg err" id="ram-msg"></div>
+        </section>
+
+        <!-- FILAS (configuração no PBX; o painel guarda só o vínculo com a empresa) -->
+        <section class="view" data-view="filas" hidden>
+          <div class="page-head"><div><h1 class="page-title">Filas</h1><div class="page-sub" id="fq-sub">Filas de atendimento do PBX</div></div>
+            <div class="row-actions">
+              <button class="btn ghost" id="fq-import" hidden>Importar do PBX</button>
+              <button class="btn" id="fq-new" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 4.5v15m7.5-7.5h-15"/></svg>Nova fila</button>
+            </div></div>
+          <div class="toolbar">
+            <div class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"/></svg><input id="fq-search" placeholder="Buscar fila ou ramal…" autocomplete="off" /></div>
+            <div class="spacer"></div><span class="muted" id="fq-ranges" style="font-size:12.5px"></span>
+          </div>
+          <div class="card">
+            <table><thead><tr><th>Fila</th><th>Estratégia</th><th>Agentes fixos</th><th>Dinâmicos</th><th>Gerentes</th><th class="num">Espera máx.</th><th style="text-align:right" id="fq-act-th">Ações</th></tr></thead>
+            <tbody id="fq-rows"></tbody></table>
+          </div>
+          <div class="appmsg err" id="fq-msg"></div>
+          <div class="muted" style="font-size:12px;margin-top:10px">As filas ficam no PBX: o painel lê e altera a configuração de lá. Toda criação, alteração e exclusão fica registrada na auditoria.</div>
         </section>
 
         <!-- DASHBOARD -->
@@ -360,6 +380,50 @@
           <div class="m-foot"><button class="btn ghost" data-close>Fechar</button></div>
         </dialog>
 
+        <!-- Modal: fila -->
+        <dialog class="modal wide" id="dlg-queue">
+          <div class="m-head"><div class="m-title" id="dq-title">Nova fila</div><button class="m-close" data-close>×</button></div>
+          <div class="m-body">
+            <div class="row2">
+              <div><label class="lbl" for="dq-number">Número *</label><input class="field" id="dq-number" inputmode="numeric" list="dq-free" autocomplete="off"><datalist id="dq-free"></datalist><div class="hint" id="dq-number-hint"></div></div>
+              <div><label class="lbl" for="dq-name">Nome *</label><input class="field" id="dq-name" maxlength="63" autocomplete="off"></div>
+            </div>
+            <div class="row2">
+              <div><label class="lbl" for="dq-strategy">Estratégia de toque</label><select class="field" id="dq-strategy"></select><div class="hint" id="dq-strategy-hint"></div></div>
+              <div><label class="lbl" for="dq-wait">Espera máxima (segundos)</label><input class="field" id="dq-wait" type="number" min="0" max="9999999" step="1"><div class="hint" id="dq-fail-hint">0 = sem limite. Depois disso a chamada é encerrada.</div></div>
+            </div>
+            <div class="m-sec">Agentes fixos</div>
+            <div class="hint" style="margin-top:0">Sempre na fila. Em "Em ordem", tocam nesta sequência.</div>
+            <div class="acc-list" id="dq-static"></div>
+            <div class="range-add"><select class="field" id="dq-static-add" style="flex:1 1 auto"></select><button class="act" id="dq-static-btn">Adicionar</button></div>
+            <div class="m-sec" style="margin-top:6px">Agentes dinâmicos</div>
+            <div class="hint" style="margin-top:0">Entram e saem da fila pelo código de login/logout da fila no telefone.</div>
+            <div class="vis-grid" id="dq-dynamic"></div>
+            <div class="m-sec" style="margin-top:6px">Gerentes</div>
+            <div class="hint" style="margin-top:0">Podem monitorar a fila pelo telefone.</div>
+            <div class="vis-grid" id="dq-managers"></div>
+            <div class="err" id="dq-msg"></div>
+          </div>
+          <div class="m-foot">
+            <div id="dq-del-wrap" style="margin-right:auto;display:flex;align-items:center;gap:10px">
+              <button class="act danger" id="dq-del">Excluir fila</button>
+              <label class="switch sm" title="Tira a fila do painel sem apagar no PBX"><input type="checkbox" id="dq-keep"><span class="trk"></span>Manter no PBX</label>
+            </div>
+            <button class="btn ghost" data-close>Cancelar</button><button class="btn" id="dq-save">Salvar</button>
+          </div>
+        </dialog>
+
+        <!-- Modal: importar filas do PBX -->
+        <dialog class="modal" id="dlg-qimport">
+          <div class="m-head"><div class="m-title">Importar do PBX</div><button class="m-close" data-close>×</button></div>
+          <div class="m-body">
+            <div class="hint" style="margin-top:0">Filas que já existem no PBX com número no bloco da empresa e ainda não aparecem no painel. Importar não altera nada no PBX.</div>
+            <div class="acc-list" id="qi-list"></div>
+            <div class="err" id="qi-msg"></div>
+          </div>
+          <div class="m-foot"><button class="btn ghost" data-close>Fechar</button></div>
+        </dialog>
+
         <!-- Modal: empresa -->
         <dialog class="modal" id="dlg-company">
           <div class="m-head"><div class="m-title" id="dc-title">Nova empresa</div><button class="m-close" data-close>×</button></div>
@@ -435,7 +499,7 @@ async function showApp(sess){
   $('#ram-sub').innerHTML=esc('Ramal e acessos de cada pessoa — '+sess.company.name)+(can('manage_extensions')||can('manage_access')?'':'<span class="readonly-note">Somente visualização</span>');
   ME_DEPTS=(me&&me.deptIds)||[]; GROUPS_OK=false; AGENTS=null; CH_SEL.clear();
   // Menu: só o que a pessoa pode ver
-  const show={ramais:'view_extensions',dashboard:'view_dashboard',chamadas:'view_cdr',empresas:'provision_company'};
+  const show={ramais:'view_extensions',filas:'view_queues',dashboard:'view_dashboard',chamadas:'view_cdr',empresas:'provision_company'};
   document.querySelectorAll('.nav-item').forEach(it=>{it.style.display=can(show[it.dataset.view])?'':'none';});
   $('#login').style.display='none'; $('#app').hidden=false;
   const first=[...document.querySelectorAll('.nav-item')].find(it=>it.style.display!=='none');
@@ -492,6 +556,7 @@ function switchView(name){
   document.querySelectorAll('.view').forEach(s=>{s.hidden=s.dataset.view!==name;});
   $('.main').scrollTop=0;
   if(name==='ramais') loadRamais();
+  if(name==='filas') loadFilas();
   if(name==='empresas') loadEmpresas();
   if(name==='dashboard') loadDashboard();
   if(name==='chamadas') loadChamadas();
@@ -522,7 +587,7 @@ async function loadAgentFilters(){
 }
 
 /* ---------- Ramais: Usuários | Grupos | Funções ---------- */
-const PERM_LABEL={view_extensions:'Ver ramais',manage_extensions:'Alterar ramais',view_dashboard:'Ver dashboard',view_cdr:'Ver chamadas',export_cdr:'Exportar chamadas',play_recording:'Ouvir gravações',download_recording:'Baixar gravações',manage_access:'Conceder acessos'};
+const PERM_LABEL={view_extensions:'Ver ramais',manage_extensions:'Alterar ramais',view_queues:'Ver filas',manage_queues:'Alterar filas',view_dashboard:'Ver dashboard',view_cdr:'Ver chamadas',export_cdr:'Exportar chamadas',play_recording:'Ouvir gravações',download_recording:'Baixar gravações',manage_access:'Conceder acessos'};
 const PROFILE_PT={SUPERADMIN:'Super Administrador',SUPERADMINISTRADOR:'Super Administrador',OWNER:'Proprietário',ADMIN:'Administrador',ADMINISTRADOR:'Administrador',AGENT:'Atendente',ATENDENTE:'Atendente',RESTRICTEDAGENT:'Atendente restrito'};
 const profilePt=(p)=>PROFILE_PT[String(p||'').toUpperCase().replace(/[^A-Z]/g,'')]||p||'';
 const SRC_LABEL={master:'master',role:'padrão do papel',profile:'regra da função',group:'regra do grupo',user:'ajuste individual'};
@@ -692,6 +757,147 @@ setInterval(async()=>{
     }
   }catch{}
 },30000);
+
+/* ---------- Filas ---------- */
+const STRATEGIES=[
+  ['ring_all','Tocar todos','Todos os agentes disponíveis tocam ao mesmo tempo.'],
+  ['linear','Em ordem','Toca um por vez, sempre na ordem dos agentes fixos.'],
+  ['rrmemory','Rodízio','Um por vez, começando pelo próximo depois de quem atendeu por último.'],
+  ['least_recent','Quem atendeu há mais tempo','Toca primeiro quem está há mais tempo sem atender.'],
+  ['fewest_calls','Quem atendeu menos','Toca primeiro quem atendeu menos chamadas.'],
+  ['random','Aleatório','Toca um agente sorteado.'],
+];
+const stratLabel=(s)=>(STRATEGIES.find(x=>x[0]===s)||[s,s||'—'])[1];
+let FQ={items:[],extensions:[],ranges:[],canManage:false}, EDIT_Q=null, DQ_STATIC=[];
+$('#fq-search').addEventListener('input',renderFilas);
+$('#fq-new').onclick=()=>openQueue(null);
+$('#fq-import').onclick=openImport;
+$('#dq-strategy').innerHTML=STRATEGIES.map(s=>'<option value="'+s[0]+'">'+esc(s[1])+'</option>').join('');
+$('#dq-strategy').onchange=()=>{$('#dq-strategy-hint').textContent=(STRATEGIES.find(s=>s[0]===$('#dq-strategy').value)||[])[2]||'';};
+
+async function loadFilas(){
+  $('#fq-msg').textContent=''; $('#fq-rows').innerHTML=empty(7,'Carregando…');
+  try{
+    FQ=await api('/v1/panel/queues');
+    $('#fq-new').hidden=!FQ.canManage; $('#fq-import').hidden=!FQ.canManage; $('#fq-act-th').hidden=!FQ.canManage;
+    $('#fq-sub').innerHTML='Filas de atendimento do PBX'+(FQ.canManage?'':'<span class="readonly-note">Somente visualização</span>');
+    $('#fq-ranges').textContent=FQ.ranges.length?('Bloco: '+FQ.ranges.map(r=>r.from+'–'+r.to).join(', ')):'Sem bloco de números definido';
+    renderFilas();
+  }catch(e){$('#fq-rows').innerHTML='';$('#fq-msg').textContent=e.message;}
+}
+const agentChips=(l)=>(l&&l.length)?'<div class="gchips">'+l.map(a=>'<span class="gchip" title="'+esc(a.name||'')+'">'+esc(a.number)+'</span>').join('')+'</div>':'<span class="muted">—</span>';
+const fmtWait=(w)=>w==null?'—':(w===0?'Sem limite':(w>=60&&w%60===0?(w/60)+' min':w+' s'));
+function renderFilas(){
+  const q=($('#fq-search').value||'').trim().toLowerCase(), cols=FQ.canManage?7:6;
+  const has=(l,q)=>(l||[]).some(a=>a.number.includes(q)||(a.name||'').toLowerCase().includes(q));
+  const list=FQ.items.filter(x=>!q||x.number.includes(q)||(x.name||'').toLowerCase().includes(q)||has(x.staticAgents,q)||has(x.dynamicAgents,q)||has(x.managers,q));
+  const rows=$('#fq-rows');
+  if(!list.length){rows.innerHTML=empty(cols,FQ.items.length?'Nenhuma fila encontrada.':'Nenhuma fila no painel.'+(FQ.canManage?' Crie uma nova ou importe as que já existem no PBX.':''));return;}
+  rows.innerHTML='';
+  for(const x of list){
+    const tr=document.createElement('tr');
+    tr.innerHTML='<td><div class="u-name">'+esc(x.number)+' · '+esc(x.name)+'</div>'+(x.missing?'<span class="badge warn">Não existe mais no PBX</span>':'')+'</td>'+
+      (x.missing?'<td colspan="5" class="muted">—</td>':
+      '<td>'+esc(stratLabel(x.ringStrategy))+'</td><td>'+agentChips(x.staticAgents)+'</td><td>'+agentChips(x.dynamicAgents)+'</td><td>'+agentChips(x.managers)+'</td><td class="num">'+fmtWait(x.maxWait)+'</td>')+
+      (FQ.canManage?'<td><div class="row-actions"><button class="act">'+(x.missing?'Remover':'Editar')+'</button></div></td>':'');
+    if(FQ.canManage) tr.querySelector('button').onclick=()=>openQueue(x);
+    rows.appendChild(tr);
+  }
+}
+/* Ramais que podem ser agentes: os vinculados da empresa + quem já está na fila (mesmo sem vínculo). */
+function queueCandidates(x){
+  const m=new Map(FQ.extensions.map(e=>[e.number,e.name]));
+  if(x) for(const a of [...(x.staticAgents||[]),...(x.dynamicAgents||[]),...(x.managers||[])]) if(!m.has(a.number)) m.set(a.number,a.name);
+  return [...m].map(([number,name])=>({number,name})).sort((a,b)=>a.number.localeCompare(b.number));
+}
+const extLabel=(n)=>{const c=queueCandidates(EDIT_Q).find(e=>e.number===n);return n+(c&&c.name?' · '+c.name:'');};
+function freeQueueNumbers(){
+  const used=new Set([...FQ.extensions.map(e=>e.number),...FQ.items.map(x=>x.number)]); const out=[];
+  for(const r of FQ.ranges){const a=Number(r.from),b=Number(r.to);if(!Number.isFinite(a)||!Number.isFinite(b)||b-a>2000)continue;
+    for(let n=b;n>=a;n--){const e=String(n).padStart(r.from.length,'0');if(!used.has(e))out.push(e);if(out.length>=200)return out;}}
+  return out;
+}
+function openQueue(x){
+  EDIT_Q=x; $('#dq-msg').textContent=''; $('#dq-keep').checked=false; delete $('#dq-del').dataset.confirm; $('#dq-del').textContent='Excluir fila';
+  $('#dq-title').textContent=x?(x.missing?'Fila '+x.number+' (não existe mais no PBX)':'Editar fila '+x.number):'Nova fila';
+  $('#dq-number').value=x?x.number:''; $('#dq-number').disabled=!!x;
+  $('#dq-free').innerHTML=x?'':freeQueueNumbers().map(n=>'<option value="'+n+'">').join('');
+  $('#dq-number-hint').textContent=x?'O número não muda depois de criada.':'Dentro do bloco da empresa. Se um grupo, URA ou fluxo já usar o número, o PBX avisa ao salvar.';
+  $('#dq-name').value=x?x.name:'';
+  $('#dq-strategy').value=x&&x.ringStrategy?x.ringStrategy:'ring_all'; $('#dq-strategy').onchange();
+  $('#dq-wait').value=x&&x.maxWait!=null?x.maxWait:(x?'':300);
+  $('#dq-fail-hint').textContent=!x||x.failDest==='end_call'||x.failDest==null?'0 = sem limite. Depois disso a chamada é encerrada.':'0 = sem limite. Depois disso vai para o destino configurado no PBX ('+x.failDest+').';
+  DQ_STATIC=x&&x.staticAgents?x.staticAgents.map(a=>a.number):[];
+  const dyn=new Set(x&&x.dynamicAgents?x.dynamicAgents.map(a=>a.number):[]), mgr=new Set(x&&x.managers?x.managers.map(a=>a.number):[]);
+  const cands=queueCandidates(x);
+  const grid=(set)=>cands.length?cands.map(c=>'<label><input type="checkbox" class="chk" value="'+esc(c.number)+'"'+(set.has(c.number)?' checked':'')+'>'+esc(c.number)+(c.name?' · '+esc(c.name):'')+'</label>').join(''):'<span class="muted">Nenhum ramal vinculado na empresa.</span>';
+  $('#dq-dynamic').innerHTML=grid(dyn); $('#dq-managers').innerHTML=grid(mgr);
+  renderStatic();
+  $('#dq-del-wrap').style.visibility=x?'visible':'hidden';
+  for(const id of ['#dq-name','#dq-strategy','#dq-wait','#dq-static-add','#dq-static-btn','#dq-save']) $(id).disabled=!!(x&&x.missing);
+  $('#dlg-queue').showModal();
+}
+function renderStatic(){
+  const box=$('#dq-static');
+  box.innerHTML=DQ_STATIC.length?'':'<span class="muted" style="font-size:12.5px">Nenhum agente fixo.</span>';
+  DQ_STATIC.forEach((n,i)=>{
+    const row=document.createElement('div'); row.className='acc-row';
+    row.innerHTML='<div class="nm">'+(i+1)+'. '+esc(extLabel(n))+'</div><div class="row-actions">'+
+      '<button class="act" data-m="-1" title="Subir"'+(i===0?' disabled':'')+'>↑</button><button class="act" data-m="1" title="Descer"'+(i===DQ_STATIC.length-1?' disabled':'')+'>↓</button><button class="act danger" data-m="x" title="Tirar da fila">×</button></div>';
+    row.querySelectorAll('button').forEach(b=>b.onclick=()=>{
+      if(b.dataset.m==='x') DQ_STATIC.splice(i,1);
+      else{const j=i+Number(b.dataset.m);[DQ_STATIC[i],DQ_STATIC[j]]=[DQ_STATIC[j],DQ_STATIC[i]];}
+      renderStatic();
+    });
+    box.appendChild(row);
+  });
+  const rest=queueCandidates(EDIT_Q).filter(c=>!DQ_STATIC.includes(c.number));
+  $('#dq-static-add').innerHTML=rest.length?rest.map(c=>'<option value="'+esc(c.number)+'">'+esc(c.number)+(c.name?' · '+esc(c.name):'')+'</option>').join(''):'<option value="">Todos os ramais já estão na lista</option>';
+}
+$('#dq-static-btn').onclick=()=>{const v=$('#dq-static-add').value;if(v&&!DQ_STATIC.includes(v)){DQ_STATIC.push(v);renderStatic();}};
+const checkedIn=(id)=>[...document.querySelectorAll(id+' input:checked')].map(i=>i.value);
+$('#dq-save').onclick=async()=>{
+  const btn=$('#dq-save'); $('#dq-msg').textContent='';
+  const body={name:$('#dq-name').value.trim(),ringStrategy:$('#dq-strategy').value,
+    staticAgents:DQ_STATIC.slice(),dynamicAgents:checkedIn('#dq-dynamic'),managers:checkedIn('#dq-managers')};
+  const w=$('#dq-wait').value.trim(); if(w!=='') body.maxWait=Number(w);
+  const both=body.staticAgents.find(n=>body.dynamicAgents.includes(n));
+  if(both){$('#dq-msg').textContent='O ramal '+both+' está como fixo e dinâmico. Escolha um dos dois.';return;}
+  btn.disabled=true; btn.textContent='Salvando…';
+  try{
+    if(EDIT_Q) await api('/v1/panel/queues/'+EDIT_Q.id,{method:'PATCH',body:JSON.stringify(body)});
+    else await api('/v1/panel/queues',{method:'POST',body:JSON.stringify({...body,number:$('#dq-number').value.trim()})});
+    $('#dlg-queue').close(); await loadFilas();
+  }catch(e){$('#dq-msg').textContent=e.message;}
+  finally{btn.disabled=false;btn.textContent='Salvar';}
+};
+$('#dq-del').onclick=async()=>{
+  const b=$('#dq-del'), keep=$('#dq-keep').checked||EDIT_Q.missing;
+  if(b.dataset.confirm!=='1'){b.dataset.confirm='1';b.textContent='Confirmar';
+    $('#dq-msg').textContent=keep?'A fila sai do painel e continua no PBX. Clique em Confirmar.':'A fila '+EDIT_Q.number+' será APAGADA do PBX. Chamadas que chegam nela deixam de ser atendidas. Clique em Confirmar.';
+    setTimeout(()=>{delete b.dataset.confirm;b.textContent='Excluir fila';},6000);return;}
+  b.disabled=true;
+  try{await api('/v1/panel/queues/'+EDIT_Q.id+(keep?'?keepOnPbx=1':''),{method:'DELETE'});$('#dlg-queue').close();await loadFilas();}
+  catch(e){$('#dq-msg').textContent=e.message;}
+  finally{b.disabled=false;delete b.dataset.confirm;b.textContent='Excluir fila';}
+};
+async function openImport(){
+  $('#qi-msg').textContent=''; $('#qi-list').innerHTML='<span class="muted">Consultando o PBX…</span>'; $('#dlg-qimport').showModal();
+  try{
+    const r=await api('/v1/panel/queues/unlinked');
+    if(!r.items.length){$('#qi-list').innerHTML='<span class="muted">Nenhuma fila do bloco da empresa fora do painel.</span>';return;}
+    $('#qi-list').innerHTML='';
+    for(const q of r.items){
+      const row=document.createElement('div'); row.className='acc-row';
+      row.innerHTML='<div class="nm">'+esc(q.number)+' · '+esc(q.name)+'</div><button class="act primary">Importar</button>';
+      const b=row.querySelector('button');
+      b.onclick=async()=>{b.disabled=true;$('#qi-msg').textContent='';
+        try{await api('/v1/panel/queues/import',{method:'POST',body:JSON.stringify({pbxQueueId:q.pbxQueueId})});b.textContent='Importada';await loadFilas();}
+        catch(e){b.disabled=false;$('#qi-msg').textContent=e.message;}};
+      $('#qi-list').appendChild(row);
+    }
+  }catch(e){$('#qi-list').innerHTML='';$('#qi-msg').textContent=e.message;}
+}
 
 /* ---------- Empresas ---------- */
 let EMP_TAB='companies', COMPANIES=[], PBXS=[], EDIT_CO=null, EDIT_PBX=null;

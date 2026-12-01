@@ -110,23 +110,242 @@ export async function createSignature(pbx: PbxCreds, extension: string, expireTi
 }
 
 
+// ---------------------------------------------------------------------------
+// OpenAPI genérica
+// ---------------------------------------------------------------------------
+
 /**
- * GET na OpenAPI do PBX (ex.: 'v1.0/cdr/list'). Usa o token em cache e, se o PBX
- * disser que o token expirou/é inválido, pede outro uma vez. Lança em erro.
+ * Erros de TOKEN (a operação NÃO executou no PBX): só nesses casos repetimos com
+ * token novo. Doc "Error Code and Error Message": 10004 TOKEN EXPIRED ("The access
+ * token or web session is time out"). A doc não lista código para token ausente/
+ * malformado; HTTP 401 também é tratado como erro de token.
  */
-export async function openapiGet(pbx: PbxCreds, path: string, query: Record<string, string | number> = {}): Promise<any> {
+const TOKEN_ERRCODES = new Set([10004]);
+/** 60001 DATA NOT FOUND ("The data does not exist"). */
+export const ERR_NOT_FOUND = 60001;
+/**
+ * 40003 DUPLICATE KEY VALUE. Vem com duplicate_field_list. Visto no PBX (01/12/2026):
+ *   - número de outra fila:   [{field:'number', value:'4098'}]
+ *   - número de ramal:        [{field:'number', value:'4000', external_source:'extension', external_source_name:'<nome>'}]
+ *   - número de fluxo/IVR...: [{field:'number', value:'4099', external_source:'call_flow', external_source_name:'<nome>'}]
+ * O número é único entre TODOS os objetos do PBX; só o create revela o conflito com
+ * grupo/IVR/fluxo, então o erro precisa chegar ao painel com quem ocupa o número.
+ */
+export const ERR_DUPLICATE = 40003;
+
+export interface PbxDuplicateField {
+  field: string;
+  value?: string;
+  external_source?: string;
+  external_source_name?: string;
+}
+
+/** Erro da OpenAPI. errcode null = sem resposta JSON (rede/HTTP): resultado INCERTO. */
+export class PbxApiError extends Error {
+  constructor(
+    readonly path: string,
+    readonly errcode: number | null,
+    readonly errmsg: string,
+    readonly httpStatus: number | null,
+    readonly duplicates: PbxDuplicateField[] = [],
+  ) {
+    super(`OpenAPI ${path}: ${errmsg} (errcode ${errcode ?? '?'})`);
+    this.name = 'PbxApiError';
+  }
+  /** Sem errcode não dá para saber se o PBX executou (ex.: caiu a conexão na resposta). */
+  get uncertain(): boolean { return this.errcode === null; }
+}
+
+const SOURCE_LABEL: Record<string, string> = {
+  extension: 'ramal', queue: 'fila', ring_group: 'grupo de toque', ivr: 'URA (IVR)', call_flow: 'fluxo de chamada',
+  conference: 'sala de conferência', paging: 'grupo de paging', vm_group: 'grupo de correio de voz',
+};
+
+/** Texto para o painel: "o número 4099 já é usado por fluxo de chamada "X"". null se não for duplicado. */
+export function describeDuplicate(e: unknown): string | null {
+  if (!(e instanceof PbxApiError) || e.errcode !== ERR_DUPLICATE) return null;
+  const parts = e.duplicates.map((d) => {
+    const what = d.field === 'number' ? 'o número' : d.field === 'name' ? 'o nome' : `o campo ${d.field}`;
+    const val = d.value ? ` ${d.value}` : '';
+    const src = d.external_source ? SOURCE_LABEL[d.external_source] ?? d.external_source : 'outra fila';
+    const name = d.external_source_name ? ` "${d.external_source_name}"` : '';
+    return `${what}${val} já é usado por ${src}${name} no PBX`;
+  });
+  return parts.length ? parts.join('; ') : 'valor já usado por outro objeto no PBX';
+}
+
+type Query = Record<string, string | number>;
+
+/**
+ * Chamada na OpenAPI (path ex.: 'v1.0/cdr/list'). Usa o token em cache; se e SÓ se
+ * o PBX recusar o token (operação não executada), pede um novo e repete UMA vez.
+ * Qualquer outro erro é lançado sem repetir — inclusive em create, que não pode
+ * ser repetido às cegas. Nunca coloca o access_token na mensagem de erro.
+ */
+async function openapiCall(pbx: PbxCreds, method: 'GET' | 'POST', path: string, query: Query = {}, body?: unknown): Promise<any> {
   const call = async (token: string) => {
     const qs = new URLSearchParams({ ...Object.fromEntries(Object.entries(query).map(([k, v]) => [k, String(v)])), access_token: token });
-    const res = await fetch(`${pbx.baseUrl}/openapi/${path}?${qs}`, { headers: HEADERS });
+    let res: Response;
+    try {
+      res = await fetch(`${pbx.baseUrl}/openapi/${path}?${qs}`, {
+        method, headers: HEADERS, body: body === undefined ? undefined : JSON.stringify(body),
+      });
+    } catch (e: any) {
+      throw new PbxApiError(path, null, `falha de rede: ${e?.message ?? e}`, null);
+    }
     const text = await res.text();
-    return { status: res.status, json: safeJson(text), text };
+    return { status: res.status, json: safeJson(text) };
   };
+  const tokenRejected = (r: { status: number; json: any }) =>
+    r.status === 401 || (r.json && TOKEN_ERRCODES.has(Number(r.json.errcode)));
+
   let r = await call(await getToken(pbx));
-  if (r.json && r.json.errcode && r.json.errcode !== 0) {
-    r = await call(await getToken(pbx, true)); // token expirado/revogado: tenta uma vez com token novo
+  if (tokenRejected(r)) r = await call(await getToken(pbx, true));
+  if (!r.json || typeof r.json.errcode !== 'number') {
+    throw new PbxApiError(path, null, `resposta inválida (HTTP ${r.status})`, r.status);
   }
-  if (!r.json || r.json.errcode !== 0) {
-    throw new Error(`OpenAPI ${path}: ${r.json?.errmsg ?? 'HTTP ' + r.status} (errcode ${r.json?.errcode ?? '?'})`);
+  if (r.json.errcode !== 0) {
+    const dups = Array.isArray(r.json.duplicate_field_list) ? r.json.duplicate_field_list : [];
+    throw new PbxApiError(path, r.json.errcode, r.json.errmsg ?? 'FAILURE', r.status, dups);
   }
   return r.json;
+}
+
+/** GET na OpenAPI do PBX (ex.: 'v1.0/cdr/list'). Lança PbxApiError. */
+export function openapiGet(pbx: PbxCreds, path: string, query: Query = {}): Promise<any> {
+  return openapiCall(pbx, 'GET', path, query);
+}
+
+/** POST (corpo JSON) na OpenAPI do PBX. Lança PbxApiError. */
+export function openapiPost(pbx: PbxCreds, path: string, body: unknown): Promise<any> {
+  return openapiCall(pbx, 'POST', path, {}, body);
+}
+
+// ---------------------------------------------------------------------------
+// Ramais (só o necessário para traduzir número -> ID)
+// ---------------------------------------------------------------------------
+
+export interface PbxExtension { id: number; number: string; name: string }
+
+/**
+ * Busca ramais pelo NÚMERO (extension/search). A doc não diz se search_value é
+ * exato ou parcial, então filtramos o resultado pelo número exato.
+ * Devolve número -> ramal; números que não existem no PBX ficam de fora.
+ */
+export async function findExtensionsByNumber(pbx: PbxCreds, numbers: string[]): Promise<Map<string, PbxExtension>> {
+  const out = new Map<string, PbxExtension>();
+  for (const n of [...new Set(numbers)]) {
+    const r = await openapiGet(pbx, 'v1.0/extension/search', { search_value: n, page: 1, page_size: 50 });
+    const hit = (Array.isArray(r.data) ? r.data : []).find((e: any) => String(e?.number) === n);
+    if (hit) out.set(n, { id: Number(hit.id), number: String(hit.number), name: String(hit.caller_id_name ?? '') });
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Filas (developer-guide P-Series: queue/list|get|query|search|create|update|delete)
+// ---------------------------------------------------------------------------
+
+/** Valores exatos de ring_strategy na doc oficial. */
+export const RING_STRATEGIES = ['ring_all', 'least_recent', 'fewest_calls', 'random', 'rrmemory', 'linear'] as const;
+export type RingStrategy = (typeof RING_STRATEGIES)[number];
+
+/** Todos os fail_dest da doc (o painel só libera um subconjunto; ver routes-queues). */
+export const FAIL_DESTS = [
+  'end_call', 'extension', 'ext_vm', 'group_vm', 'ivr', 'call_flow', 'ring_group', 'queue', 'external_num', 'play_greeting',
+] as const;
+export type FailDest = (typeof FAIL_DESTS)[number];
+
+/** max_wait_time: segundos, 0..9999999 (0 = sem limite). */
+export const MAX_WAIT_LIMIT = 9_999_999;
+
+/** Agente como o PBX aceita: value = ID do ramal (não o número). */
+export interface QueueAgentRef { value: string; type?: 'extension'; number_value?: number }
+
+/** Agente como o PBX devolve (text = nome, text2 = número do ramal). */
+export interface PbxQueueAgent { value: string; type?: string; text?: string; text2?: string; number_value?: number }
+
+/** Fila como o PBX devolve. Campos não usados pelo painel ficam no índice. */
+export interface PbxQueue {
+  id: number;
+  number: string;
+  name: string;
+  ring_strategy: string;
+  max_wait_time?: number;
+  fail_dest?: string;
+  fail_dest_prefix?: string;
+  fail_dest_value?: string;
+  dynamic_agent_list?: PbxQueueAgent[];
+  static_agent_list?: PbxQueueAgent[];
+  manager_list?: PbxQueueAgent[];
+  [k: string]: unknown;
+}
+
+/** Converte a lista devolvida pelo PBX no formato de envio (para preservar no update). */
+export function toAgentRefs(list: PbxQueueAgent[] | undefined, withSkill = true): QueueAgentRef[] {
+  return (list ?? []).map((a) => ({
+    value: String(a.value),
+    type: 'extension',
+    ...(withSkill && a.number_value !== undefined ? { number_value: Number(a.number_value) } : {}),
+  }));
+}
+
+/** Detalhes de várias filas numa chamada (queue/query?ids=1,2). IDs inexistentes não voltam. */
+export async function queryQueues(pbx: PbxCreds, ids: number[]): Promise<PbxQueue[]> {
+  if (!ids.length) return [];
+  const out: PbxQueue[] = [];
+  for (let i = 0; i < ids.length; i += 50) {
+    const r = await openapiGet(pbx, 'v1.0/queue/query', { ids: ids.slice(i, i + 50).join(',') });
+    if (Array.isArray(r.data)) out.push(...r.data);
+  }
+  return out;
+}
+
+/** Uma fila (queue/get). null se o PBX disser que não existe. */
+export async function getQueue(pbx: PbxCreds, id: number): Promise<PbxQueue | null> {
+  try {
+    const r = await openapiGet(pbx, 'v1.0/queue/get', { id });
+    return r.data ?? null;
+  } catch (e) {
+    if (e instanceof PbxApiError && e.errcode === ERR_NOT_FOUND) return null;
+    throw e;
+  }
+}
+
+/** Fila com este número exato (queue/search filtrado), ou null. */
+export async function findQueueByNumber(pbx: PbxCreds, number: string): Promise<PbxQueue | null> {
+  const r = await openapiGet(pbx, 'v1.0/queue/search', { search_value: number, page: 1, page_size: 50 });
+  const list: PbxQueue[] = Array.isArray(r.queue_list) ? r.queue_list : Array.isArray(r.data) ? r.data : [];
+  return list.find((q) => String(q.number) === number) ?? null;
+}
+
+/**
+ * Cria a fila (queue/create). NUNCA repete: se der erro incerto (rede), o chamador
+ * deve conferir com findQueueByNumber antes de qualquer outra ação.
+ */
+export async function createQueue(pbx: PbxCreds, body: Record<string, unknown>): Promise<number> {
+  const r = await openapiPost(pbx, 'v1.0/queue/create', body);
+  const id = Number(r.id ?? r.data?.id);
+  if (!Number.isInteger(id) || id <= 0) throw new PbxApiError('v1.0/queue/create', null, 'PBX não devolveu o id da fila', null);
+  return id;
+}
+
+/**
+ * Edita a fila (queue/update). Confirmado no PBX (01/12/2026): campo omitido fica
+ * como está (inclusive listas); lista enviada SUBSTITUI a anterior e a ordem enviada
+ * é a ordem gravada (importa no ring_strategy 'linear'); [] esvazia a lista.
+ */
+export async function updateQueue(pbx: PbxCreds, id: number, body: Record<string, unknown>): Promise<void> {
+  await openapiPost(pbx, 'v1.0/queue/update', { ...body, id });
+}
+
+/** Exclui a fila (GET queue/delete). "Não encontrada" conta como sucesso. */
+export async function deleteQueue(pbx: PbxCreds, id: number): Promise<'deleted' | 'not_found'> {
+  try {
+    await openapiGet(pbx, 'v1.0/queue/delete', { id });
+    return 'deleted';
+  } catch (e) {
+    if (e instanceof PbxApiError && e.errcode === ERR_NOT_FOUND) return 'not_found';
+    throw e;
+  }
 }

@@ -10,7 +10,7 @@ import { resolve } from 'node:path';
 
 // Resolve em qual empresa o chamador pode agir com a permissão pedida.
 // all: qualquer empresa; partner: só do parceiro; company/department/self: só a própria.
-async function resolveTargetCompany(
+export async function resolveTargetCompany(
   user: PanelToken, requested: string | undefined, perm: Permission,
 ): Promise<{ companyId: string; scope: DataScope } | null> {
   const scope = await effectiveScope(user, perm);
@@ -26,7 +26,7 @@ async function resolveTargetCompany(
   return { companyId: user.companyId, scope };
 }
 
-function extInRanges(ext: string, ranges: { fromExt: string; toExt: string }[]): boolean {
+export function extInRanges(ext: string, ranges: { fromExt: string; toExt: string }[]): boolean {
   return ranges.some(
     (r) => ext.length === r.fromExt.length && ext >= r.fromExt && ext <= r.toExt,
   );

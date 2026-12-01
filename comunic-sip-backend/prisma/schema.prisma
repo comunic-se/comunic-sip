@@ -11,23 +11,24 @@ datasource db {
 
 // Um registro por Yeastar. Segredos cifrados (AES-256-GCM) — nunca em texto puro.
 model Pbx {
-  id              String    @id @default(uuid())
+  id              String      @id @default(uuid())
   name            String
-  baseUrl         String    @map("base_url")
-  clientIdEnc     String?   @map("client_id_enc")
-  clientSecretEnc String?   @map("client_secret_enc")
-  sdkAccessId     String    @map("sdk_access_id")
-  sdkAccessKeyEnc String    @map("sdk_access_key_enc")
+  baseUrl         String      @map("base_url")
+  clientIdEnc     String?     @map("client_id_enc")
+  clientSecretEnc String?     @map("client_secret_enc")
+  sdkAccessId     String      @map("sdk_access_id")
+  sdkAccessKeyEnc String      @map("sdk_access_key_enc")
   sn              String?
-  createdAt       DateTime  @default(now()) @map("created_at")
+  createdAt       DateTime    @default(now()) @map("created_at")
   // Coleta de CDR pela OpenAPI (Client ID/Secret ficam em client_id_enc/client_secret_enc)
-  cdrSyncedAt     DateTime? @map("cdr_synced_at")
-  cdrSyncError    String?   @map("cdr_sync_error")
+  cdrSyncedAt     DateTime?   @map("cdr_synced_at")
+  cdrSyncError    String?     @map("cdr_sync_error")
   // Horário da chamada mais nova já lida do PBX (marcador da coleta incremental)
-  cdrCursorAt     DateTime? @map("cdr_cursor_at")
+  cdrCursorAt     DateTime?   @map("cdr_cursor_at")
   // Maior ID de gravação já lido (recording/list é ordenado por id)
-  recCursorId     Int?      @map("rec_cursor_id")
+  recCursorId     Int?        @map("rec_cursor_id")
   companies       Company[]
+  queues          QueueLink[]
 
   @@map("pbx")
 }
@@ -44,12 +45,15 @@ model Company {
   createdAt         DateTime         @default(now()) @map("created_at")
   ranges            ExtensionRange[]
   links             ExtensionLink[]
+  queues            QueueLink[]
 
   @@index([partnerId])
   @@map("company")
 }
 
-// Faixa de ramais liberada para a empresa (num PBX compartilhado).
+// Bloco de números da empresa num PBX compartilhado (ex.: 4000–4099). No Yeastar
+// ramal, fila, grupo de toque, IVR etc. usam o mesmo espaço de números, então o
+// bloco vale para TODOS eles (ramais e filas são validados contra esta tabela).
 model ExtensionRange {
   id        String  @id @default(uuid())
   companyId String  @map("company_id")
@@ -73,6 +77,27 @@ model ExtensionLink {
   @@unique([companyId, helenaUserId])
   @@unique([companyId, extensionNumber])
   @@map("extension_link")
+}
+
+// Fila do PBX que pertence à empresa. O número precisa estar no bloco da empresa
+// (extension_range). A configuração vive no PBX; aqui fica só o vínculo (e
+// número/nome para listar e auditar sem ir ao PBX).
+model QueueLink {
+  id          String   @id @default(uuid())
+  companyId   String   @map("company_id")
+  company     Company  @relation(fields: [companyId], references: [id])
+  pbxId       String   @map("pbx_id")
+  pbx         Pbx      @relation(fields: [pbxId], references: [id])
+  pbxQueueId  Int      @map("pbx_queue_id")
+  queueNumber String   @map("queue_number")
+  name        String
+  createdBy   String?  @map("created_by")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@unique([pbxId, pbxQueueId])
+  @@unique([pbxId, queueNumber])
+  @@index([companyId])
+  @@map("queue_link")
 }
 
 // DID -> empresa, para atribuir chamadas recebidas não atendidas.
