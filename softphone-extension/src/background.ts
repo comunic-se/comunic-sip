@@ -621,6 +621,17 @@ chrome.runtime.onMessage.addListener((raw: AnyMessage, sender, sendResponse) => 
         sendResponse(await backendContacts('/v1/directory', { method: 'GET' }));
         return;
       }
+      case 'MY_QUEUES': {
+        sendResponse(await backendContacts('/v1/me/queues', { method: 'GET' }));
+        return;
+      }
+      case 'MY_QUEUE_ACTION': {
+        sendResponse(await backendContacts(`/v1/me/queues/${encodeURIComponent(raw.queueId)}`, {
+          method: 'POST',
+          body: JSON.stringify({ action: raw.action, reason: raw.reason, autoSeconds: raw.autoSeconds }),
+        }));
+        return;
+      }
       case 'CONTACTS_SEARCH': {
         sendResponse(await searchContacts(raw.query));
         return;

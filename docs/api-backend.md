@@ -78,6 +78,15 @@ SUPER_ADMIN e PARTNER_ADMIN podem passar `companyId` (corpo ou query) para agir 
 
 Vincular e desvincular gravam `audit_log` (`extension_link` / `extension_unlink`, com autor e payload).
 
+## Filas do próprio atendente — extensão (JWT)
+
+Qualquer usuário autenticado; age **só no ramal vinculado a ele** (nunca recebe outro ramal no pedido).
+
+| Método | Rota | Descrição |
+|---|---|---|
+| GET | `/v1/me/queues` | `{ extension, pauseReasons: [{code,reason}], queues: [{ id, number, name, type, loggedIn, paused, pauseReason, pauseAutoSeconds, waiting }] }` — só as filas em que o ramal é agente. **404** sem ramal vinculado. Usa a mesma leitura ao vivo do painel (cache de 3 s por empresa) |
+| POST | `/v1/me/queues/:id` | `{ action: login\|logout\|pause\|unpause, reason?, autoSeconds? }` — mesmas regras do painel (entrar/sair só se for dinâmico). Auditoria `queue_agent_<action>` com `self: true` |
+
 ## Painel — filas (JWT)
 
 A configuração da fila vive no PBX (lida e alterada pela OpenAPI do Yeastar, com o Client ID/Secret do PBX); o banco guarda só o vínculo empresa → fila (`queue_link`). Número da fila e agentes precisam estar no **bloco de números** da empresa (`extension_range`). Leitura exige `view_queues`; o resto, `manage_queues`. `companyId` funciona como nos ramais.

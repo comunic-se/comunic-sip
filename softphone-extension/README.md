@@ -33,6 +33,7 @@ Depois de qualquer alteração: `npm run build` e recarregar a extensão em `chr
 - **Chamadas:** discador, receber (toque suave + notificação do Chrome com Atender/Recusar), mudo, espera, DTMF, transferência cega e assistida (consulta), histórico (CDR do ramal).
 - **Interface abre sozinha na chamada:** ao discar pelo click-to-call e ao receber chamada, a extensão aparece já na tela da chamada (recebida: nome do contato, Atender/Recusar). Ordem: se o popup ou a janela da extensão já estão abertos, só foca e mostra a chamada (nunca duplica, via `chrome.runtime.getContexts`); com o Chrome em primeiro plano, abre o popup (`chrome.action.openPopup()`); senão (minimizado, sem foco ou navegador abaixo do 127), abre uma janela própria (`popup.html#/chamada`, 380×600), que fecha sozinha 3 s depois que a chamada termina. Na chamada recebida a notificação com Atender/Recusar aparece sempre, junto. Sem nome do PBX, o número é procurado nos contatos do Comunic Chat (últimos 8 dígitos).
 - **Click-to-call:** no Comunic Chat, passe o mouse sobre um telefone e clique em **Ligar**; ou selecione o número e use o clique direito → **Ligar para "…" com Comunic.Chat**. Reconhece formatos brasileiros (+55, DDD com/sem parênteses, fixo e celular) e ignora datas, CPF/CNPJ, valores e campos de digitação. Disca só com o ramal registrado e sem outra chamada em andamento.
+- **Filas:** aba que só aparece para quem é agente de alguma fila do painel. Mostra cada fila (fixo/dinâmico, na fila/fora/pausado, quantos esperando), deixa **entrar/sair** das filas em que a pessoa é agente dinâmico e **pausar/retomar** (com motivo do PBX) em todas as filas de uma vez. Só age no ramal da própria pessoa (`GET/POST /v1/me/queues`); atualiza a cada 10 s com a aba aberta.
 - **Contatos:** busca por nome ou número, criar e editar (nome, telefone, e-mail), ligar. **Não há remoção** — por regra de negócio e porque a API do Helena não oferece.
 - **Ponte com o painel:** o painel de gestão (aberto dentro do Comunic Chat, em iframe) pede a sessão à extensão, então o gestor entra sem colar token. O domínio do painel precisa estar em `externally_connectable`.
 
@@ -66,6 +67,8 @@ Cada mensagem leva um `target` (`background`, `offscreen` ou `popup`).
 | `GET_REG` | background → offscreen | Status atual do registro (para a presença) |
 | `CLICK_TO_CALL` | página → background | Disca o número (valida, confere ramal registrado e se não há chamada); também usado pelo menu de clique direito |
 | `DIRECTORY` | popup → background | Ramais da empresa para a transferência (`GET /v1/directory`) |
+| `MY_QUEUES` | popup → background | Filas em que o atendente é agente e o estado dele (`GET /v1/me/queues`) |
+| `MY_QUEUE_ACTION` | popup → background | Entrar/sair (dinâmico) ou pausar/retomar numa fila (`POST /v1/me/queues/:id`) |
 | `SHOW_CALL` | background → popup | A interface já estava aberta quando chegou click-to-call/chamada: sai dos Ajustes e mostra a chamada |
 | `PANEL_SESSION` (externa) | painel → background | O painel pede uma sessão; o background abre `/v1/panel/session` com a sessão captada |
 

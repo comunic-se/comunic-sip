@@ -6,6 +6,9 @@ import type {
   CallState,
   Contact,
   HistoryItem,
+  MyQueue,
+  MyQueues,
+  QueueAgentAction,
   RegStatus,
   StatusSnapshot,
 } from '../shared/messages';
@@ -46,7 +49,7 @@ const holdLabel = $('hold-label');
 const dtmfBtn = $<HTMLButtonElement>('dtmf-btn');
 const dtmfPad = $('dtmf-pad');
 
-const VIEWS = ['teclado', 'contatos', 'historico', 'settings'] as const;
+const VIEWS = ['teclado', 'contatos', 'historico', 'filas', 'settings'] as const;
 type ViewName = (typeof VIEWS)[number];
 
 const STATUS_LABEL: Record<RegStatus, string> = {
@@ -91,6 +94,7 @@ function showView(name: ViewName): void {
     t.classList.toggle('active', (t as HTMLElement).dataset.tab === name);
   });
   if (name === 'historico') loadHistory();
+  if (name === 'filas') loadQueues();
   if (name === 'contatos') { if (cMode === 'ramais') loadExtensions(); else loadContacts(); }
   // Em Ajustes a barra de abas some; volta pela engrenagem (que vira "fechar").
   const inSettings = name === 'settings';
@@ -103,6 +107,107 @@ function showView(name: ViewName): void {
   else stopMicTest();
   if (name === 'teclado') dialInput.focus();
 }
+
+// ---------- Filas (só as do próprio atendente) ----------
+// Entrar/sair só nas filas em que ele é agente DINÂMICO (o PBX ignora fixo).
+// Pausar/retomar vale para todas as filas em que ele está, de uma vez.
+const fqList = $('fq-list');
+const fqMsg = $('fq-msg');
+const fqReason = $<HTMLSelectElement>('fq-reason');
+let myQueues: MyQueues | null = null;
+let fqBusy = false;
+
+async function loadQueues(): Promise<void> {
+  const resp = (await chrome.runtime.sendMessage({ target: 'background', type: 'MY_QUEUES' }).catch(() => null)) as
+    (MyQueues & { error?: string }) | null;
+  if (resp && Array.isArray(resp.queues)) { myQueues = resp; fqMsg.textContent = ''; }
+  else if (!myQueues) fqMsg.textContent = resp?.error || 'Não consegui carregar as filas.';
+  // A aba só aparece para quem é agente de alguma fila.
+  const has = !!myQueues?.queues.length;
+  $('tab-filas').hidden = !has;
+  if (!has && !$('view-filas').hidden) showView('teclado');
+  renderQueues();
+}
+
+function renderQueues(): void {
+  const qs = myQueues?.queues ?? [];
+  const inQ = qs.filter((q) => q.loggedIn);
+  const paused = inQ.filter((q) => q.paused);
+  const reason = paused.find((q) => q.pauseReason)?.pauseReason;
+  const dot = $('fq-me-dot');
+  const text = $('fq-me-text');
+  if (!inQ.length) { dot.className = 'dot dot--idle'; text.textContent = 'Fora de todas as filas'; }
+  else if (paused.length) {
+    dot.className = 'dot dot--connecting';
+    text.textContent = `Pausado${reason ? ' · ' + reason : ''}` + (paused.length < inQ.length ? ` (${paused.length} de ${inQ.length} filas)` : '');
+  } else { dot.className = 'dot dot--registered'; text.textContent = `Disponível em ${inQ.length} fila${inQ.length > 1 ? 's' : ''}`; }
+
+  // Pausar quando há fila sem pausa; Retomar quando há fila pausada.
+  $('fq-pause-row').hidden = !inQ.some((q) => !q.paused);
+  $('fq-resume-row').hidden = !paused.length;
+  const cur = fqReason.value;
+  fqReason.innerHTML = '';
+  const opt = (v: string, t: string) => { const o = document.createElement('option'); o.value = v; o.textContent = t; fqReason.appendChild(o); };
+  opt('', 'Sem motivo');
+  for (const r of myQueues?.pauseReasons ?? []) opt(r.code, r.reason);
+  fqReason.value = cur;
+
+  fqList.innerHTML = '';
+  if (!qs.length) { const d = document.createElement('div'); d.className = 'empty'; d.textContent = 'Você não é agente de nenhuma fila.'; fqList.appendChild(d); return; }
+  for (const q of qs) {
+    const row = document.createElement('div'); row.className = 'ct-row';
+    const main = document.createElement('div'); main.className = 'ct-main';
+    const nm = document.createElement('div'); nm.className = 'ct-name'; nm.textContent = `${q.number} · ${q.name}`;
+    const st = document.createElement('div'); st.className = 'fq-state';
+    const state = !q.loggedIn ? 'Fora da fila' : q.paused ? `Pausado${q.pauseReason ? ' · ' + q.pauseReason : ''}` : 'Na fila';
+    st.append(document.createTextNode(`${q.type === 'dynamic' ? 'Dinâmico' : 'Fixo'} · `));
+    const b = document.createElement('b'); b.textContent = state; st.appendChild(b);
+    if (q.waiting) { const w = document.createElement('span'); w.className = 'warn'; w.textContent = ` · ${q.waiting} esperando`; st.appendChild(w); }
+    main.append(nm, st);
+    row.appendChild(main);
+    if (q.type === 'dynamic') {
+      const t = document.createElement('button');
+      t.className = `fq-toggle${q.loggedIn ? ' fq-toggle--in' : ''}`;
+      t.textContent = q.loggedIn ? 'Sair' : 'Entrar';
+      t.title = q.loggedIn ? 'Sair desta fila (não recebe mais chamadas dela)' : 'Entrar nesta fila';
+      t.disabled = fqBusy;
+      t.addEventListener('click', () => queueAction([q], q.loggedIn ? 'logout' : 'login'));
+      row.appendChild(t);
+    } else {
+      const f = document.createElement('span'); f.className = 'fq-fixed'; f.textContent = 'sempre na fila';
+      f.title = 'Agente fixo: não dá para sair, só pausar'; row.appendChild(f);
+    }
+    fqList.appendChild(row);
+  }
+}
+
+async function queueAction(targets: MyQueue[], action: QueueAgentAction, reason?: string): Promise<void> {
+  if (fqBusy || !targets.length) return;
+  fqBusy = true; fqMsg.textContent = '';
+  document.querySelectorAll<HTMLButtonElement>('#view-filas button').forEach((b) => { b.disabled = true; });
+  const errors: string[] = [];
+  for (const q of targets) {
+    const r = (await chrome.runtime.sendMessage({ target: 'background', type: 'MY_QUEUE_ACTION', queueId: q.id, action, reason }).catch(() => null)) as
+      { ok?: boolean; error?: string } | null;
+    if (!r?.ok) errors.push(`${q.number}: ${r?.error || 'falhou'}`);
+  }
+  fqBusy = false;
+  document.querySelectorAll<HTMLButtonElement>('#view-filas button').forEach((b) => { b.disabled = false; });
+  await loadQueues();
+  if (errors.length) fqMsg.textContent = errors.join(' · ');
+}
+
+$('fq-pause').addEventListener('click', () => {
+  const qs = (myQueues?.queues ?? []).filter((q) => q.loggedIn && !q.paused);
+  queueAction(qs, 'pause', fqReason.value || undefined);
+});
+$('fq-resume').addEventListener('click', () => {
+  queueAction((myQueues?.queues ?? []).filter((q) => q.loggedIn && q.paused), 'unpause');
+});
+// Atualiza a cada 10 s com a aba Filas aberta (outro lugar pode ter mudado: painel, telefone).
+setInterval(() => { if (!$('view-filas').hidden && !fqBusy && !document.hidden) loadQueues(); }, 10_000);
+// Descobre já na abertura se a pessoa é agente de alguma fila (para mostrar a aba).
+loadQueues();
 
 // ---------- Histórico (CDR) ----------
 function formatHistTime(ts: number): string {

@@ -174,7 +174,8 @@ body.settings-open .tabbar { display: none; }
 
 /* ---------- Barra de abas ---------- */
 .tabbar {
-  display: grid; grid-template-columns: repeat(3, 1fr);
+  /* Colunas automáticas: a aba Filas só aparece para quem é agente de alguma fila. */
+  display: grid; grid-auto-flow: column; grid-auto-columns: 1fr;
   border-top: 1px solid var(--border); flex: 0 0 auto; background: #fff;
 }
 .tab {
@@ -184,6 +185,25 @@ body.settings-open .tabbar { display: none; }
 }
 .tab svg { width: 20px; height: 20px; }
 .tab.active { color: var(--action); }
+.tab[hidden] { display: none; }
+
+/* ---------- Filas ---------- */
+.fq-me { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 10px; margin-bottom: 6px; display: flex; flex-direction: column; gap: 8px; }
+.fq-me-head { display: flex; align-items: center; gap: 8px; }
+.fq-me-text { font-weight: 600; color: var(--title); font-size: 13px; }
+.fq-me-row { display: flex; gap: 6px; }
+.fq-me-row[hidden] { display: none; }
+.fq-me-row .field { flex: 1 1 auto; height: 32px; font-size: 13px; padding: 0 8px; }
+.fq-btn { border: none; border-radius: 999px; background: var(--amber); color: #fff; font: inherit; font-size: 12.5px; font-weight: 600; padding: 0 14px; height: 32px; cursor: pointer; }
+.fq-btn--go { background: var(--call); flex: 1 1 auto; }
+.fq-btn:disabled { opacity: .5; cursor: default; }
+.fq-state { font-size: 11px; color: var(--muted); margin-top: 1px; }
+.fq-state b { font-weight: 600; }
+.fq-state .warn { color: var(--hangup); font-weight: 600; }
+.fq-toggle { border: 1px solid var(--border); background: #fff; border-radius: 999px; font: inherit; font-size: 12px; font-weight: 600; padding: 4px 12px; cursor: pointer; color: var(--text); flex: 0 0 auto; }
+.fq-toggle--in { border-color: var(--call-bright); color: var(--call); }
+.fq-toggle:disabled { opacity: .5; cursor: default; }
+.fq-fixed { font-size: 11px; color: var(--muted); flex: 0 0 auto; }
 
 /* ---------- Overlays de chamada ---------- */
 .overlay {

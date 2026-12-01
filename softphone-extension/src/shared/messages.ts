@@ -71,6 +71,29 @@ export interface Contact {
   annotation?: string;
 }
 
+/** Ação do atendente numa fila: entrar/sair (só agente dinâmico), pausar/retomar. */
+export type QueueAgentAction = 'login' | 'logout' | 'pause' | 'unpause';
+
+/** Uma fila em que o atendente é agente, com o estado dele nela. */
+export interface MyQueue {
+  id: string;
+  number: string;
+  name: string;
+  type: 'static' | 'dynamic';
+  loggedIn: boolean;
+  paused: boolean;
+  pauseReason: string;
+  pauseAutoSeconds: number;
+  /** Chamadas esperando na fila agora. */
+  waiting: number;
+}
+
+export interface MyQueues {
+  extension: string;
+  pauseReasons: { code: string; reason: string }[];
+  queues: MyQueue[];
+}
+
 // popup -> background
 export type ToBackground =
   // Ajustes de áudio (o offscreen pede ao iniciar) e testes de som
@@ -86,6 +109,9 @@ export type ToBackground =
   // Click-to-call vindo da página do Comunic Chat
   | { target: 'background'; type: 'CLICK_TO_CALL'; number: string }
   | { target: 'background'; type: 'CONTACT_SAVE'; contact: Contact }
+  // Filas do próprio atendente (GET/POST /v1/me/queues)
+  | { target: 'background'; type: 'MY_QUEUES' }
+  | { target: 'background'; type: 'MY_QUEUE_ACTION'; queueId: string; action: QueueAgentAction; reason?: string; autoSeconds?: number }
   // content script -> background: token vigente da sessão do Comunic Chat
   | { target: 'background'; type: 'HELENA_SESSION'; token: string; expiresAt?: number }
   // offscreen -> background
