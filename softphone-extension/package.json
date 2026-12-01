@@ -1,7 +1,7 @@
 {
   "name": "softphone-extension",
   "version": "0.2.7",
-  "description": "Softphone do Comunic Chat integrado ao Yeastar P-Series (extensão MV3).",
+  "description": "Telefonia Comunic Chat",
   "type": "module",
   "scripts": {
     "build": "node build.mjs",
