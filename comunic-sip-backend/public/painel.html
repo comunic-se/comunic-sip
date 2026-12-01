@@ -270,7 +270,7 @@
         <section class="view" data-view="filas" hidden>
           <div class="page-head"><div><h1 class="page-title">Filas</h1><div class="page-sub" id="fq-sub">Filas de atendimento do PBX</div></div>
             <div class="row-actions">
-              <div class="tabs" id="fq-tabs"><button class="tab" data-tab="live">Ao vivo</button><button class="tab active" data-tab="config">Configuração</button></div>
+              <div class="tabs" id="fq-tabs"><button class="tab" data-tab="live">Ao vivo</button><button class="tab" data-tab="report">Relatórios</button><button class="tab active" data-tab="config">Configuração</button></div>
               <button class="btn ghost" id="fq-import" hidden>Importar do PBX</button>
               <button class="btn" id="fq-new" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 4.5v15m7.5-7.5h-15"/></svg>Nova fila</button>
             </div></div>
@@ -278,6 +278,19 @@
             <div class="toolbar"><span class="muted" id="fq-live-at" style="font-size:12.5px"></span><div class="spacer"></div>
               <span class="status"><span class="dot on"></span>Livre</span><span class="status"><span class="dot busy"></span>Em ligação / tocando</span><span class="status"><span class="dot off"></span>Pausado</span><span class="status unlinked"><span class="dot"></span>Fora da fila</span></div>
             <div id="fq-live"></div>
+          </div>
+          <div id="fq-pane-report" hidden>
+            <div class="toolbar filters">
+              <div class="tabs" id="fr-range"><button class="tab" data-r="1">Ontem</button><button class="tab active" data-r="7">7 dias</button><button class="tab" data-r="30">30 dias</button><button class="tab" data-r="month">Este mês</button></div>
+              <input type="date" class="field fdate" id="fr-from"><span class="muted">até</span><input type="date" class="field fdate" id="fr-to">
+              <div class="spacer"></div><span class="muted" id="fr-info" style="font-size:12.5px"></span>
+            </div>
+            <div class="kpis" id="fr-kpis"></div>
+            <div class="card" style="overflow-x:auto">
+              <table><thead><tr><th>Fila</th><th class="num">Recebidas</th><th class="num">Atendidas</th><th class="num" title="Ninguém atendeu: esgotou a espera ou não havia agente">Perdidas</th><th class="num" title="Quem ligou desligou antes de ser atendido">Abandonadas</th><th class="num" title="Média de espera das chamadas atendidas">Espera média</th><th class="num">Maior espera</th><th class="num">Conversa média</th></tr></thead>
+              <tbody id="fr-rows"></tbody></table>
+            </div>
+            <div class="muted" style="font-size:12px;margin-top:10px">Números calculados pelo próprio PBX. O dia de hoje só entra depois que o PBX consolida o relatório; por isso os períodos terminam ontem. Perdidas = ninguém atendeu (esgotou a espera ou sem agente); abandonadas = quem ligou desistiu.</div>
           </div>
           <div id="fq-pane-config">
           <div class="toolbar">
@@ -1009,10 +1022,55 @@ document.querySelectorAll('#fq-tabs .tab').forEach(t=>t.onclick=()=>setFqTab(t.d
 function setFqTab(tab){
   FQ_TAB=tab;
   document.querySelectorAll('#fq-tabs .tab').forEach(t=>t.classList.toggle('active',t.dataset.tab===tab));
-  $('#fq-pane-live').hidden=tab!=='live'; $('#fq-pane-config').hidden=tab!=='config';
+  $('#fq-pane-live').hidden=tab!=='live'; $('#fq-pane-config').hidden=tab!=='config'; $('#fq-pane-report').hidden=tab!=='report';
   $('#fq-new').hidden=tab!=='config'||!FQ.canManage; $('#fq-import').hidden=tab!=='config'||!FQ.canManage;
   $('#fq-msg').textContent='';
   if(tab==='live') loadLive(true);
+  if(tab==='report'){ if(!$('#fr-from').value) setReportRange('7'); else loadReport(); }
+}
+
+/* ---------- Filas: Relatórios ---------- */
+const isoDay=(d)=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+document.querySelectorAll('#fr-range .tab').forEach(t=>t.onclick=()=>setReportRange(t.dataset.r));
+['#fr-from','#fr-to'].forEach(id=>$(id).addEventListener('change',()=>{document.querySelectorAll('#fr-range .tab').forEach(t=>t.classList.remove('active'));loadReport();}));
+function setReportRange(r){
+  document.querySelectorAll('#fr-range .tab').forEach(t=>t.classList.toggle('active',t.dataset.r===r));
+  const y=new Date(); y.setDate(y.getDate()-1); // termina ontem: o PBX consolida o dia depois
+  let from=new Date(y);
+  if(r==='month'){ const t=new Date(); from=new Date(t.getFullYear(),t.getMonth(),1); if(t.getDate()===1){ from=new Date(t.getFullYear(),t.getMonth()-1,1); } }
+  else from.setDate(y.getDate()-(Number(r)-1));
+  $('#fr-from').value=isoDay(from); $('#fr-to').value=isoDay(y);
+  loadReport();
+}
+let FR_SEQ=0;
+async function loadReport(){
+  const from=$('#fr-from').value, to=$('#fr-to').value; if(!from||!to) return;
+  const seq=++FR_SEQ; $('#fq-msg').textContent=''; $('#fr-rows').innerHTML=empty(8,'Carregando…'); $('#fr-kpis').innerHTML=''; $('#fr-info').textContent='';
+  try{
+    const r=await api('/v1/panel/queues/report?from='+from+'&to='+to);
+    if(seq!==FR_SEQ) return;
+    renderReport(r);
+  }catch(e){ if(seq!==FR_SEQ) return; $('#fr-rows').innerHTML=''; $('#fq-msg').style.color=''; $('#fq-msg').textContent=e.message; }
+}
+const pct=(n,t)=>t?Math.round(n*1000/t)/10+'%':'—';
+const dur=(s)=>s?mmss(s):'—';
+function renderReport(r){
+  const fmtD=(s)=>s.split('-').reverse().join('/');
+  $('#fr-info').textContent=fmtD(r.from)+(r.from!==r.to?' a '+fmtD(r.to):'');
+  const qs=r.queues;
+  if(!qs.length){$('#fr-rows').innerHTML=empty(8,'Nenhuma fila no painel.');return;}
+  // Totais: somas e médias ponderadas (espera média pelas atendidas, conversa média pelas atendidas)
+  const T=qs.reduce((a,q)=>({total:a.total+q.total,answered:a.answered+q.answered,missed:a.missed+q.missed,abandoned:a.abandoned+q.abandoned,
+    waitSum:a.waitSum+q.avgWaitAnswered*q.answered,talkSum:a.talkSum+q.avgTalk*q.answered,maxWait:Math.max(a.maxWait,q.maxWait)}),{total:0,answered:0,missed:0,abandoned:0,waitSum:0,talkSum:0,maxWait:0});
+  const avgW=T.answered?T.waitSum/T.answered:0, avgT=T.answered?T.talkSum/T.answered:0;
+  const kpi=(l,v,s)=>'<div class="kpi"><div class="l">'+l+'</div><div class="v">'+v+'</div><div class="s">'+(s||'&nbsp;')+'</div></div>';
+  $('#fr-kpis').innerHTML=kpi('Recebidas',T.total)+kpi('Atendidas',T.answered,pct(T.answered,T.total))+kpi('Perdidas',T.missed,pct(T.missed,T.total))+
+    kpi('Abandonadas',T.abandoned,pct(T.abandoned,T.total))+kpi('Espera média',dur(avgW),'maior: '+dur(T.maxWait))+kpi('Conversa média',dur(avgT));
+  const row=(name,sub,q)=>'<tr><td><div class="u-name">'+name+'</div>'+(sub?'<div class="u-sub">'+sub+'</div>':'')+'</td><td class="num">'+q.total+'</td>'+
+    '<td class="num">'+q.answered+' <span class="u-sub">'+pct(q.answered,q.total)+'</span></td><td class="num">'+q.missed+' <span class="u-sub">'+pct(q.missed,q.total)+'</span></td>'+
+    '<td class="num">'+q.abandoned+' <span class="u-sub">'+pct(q.abandoned,q.total)+'</span></td><td class="num">'+dur(q.avgWait)+'</td><td class="num">'+dur(q.maxWait)+'</td><td class="num">'+dur(q.avgTalk)+'</td></tr>';
+  $('#fr-rows').innerHTML=qs.slice().sort((a,b)=>b.total-a.total||a.number.localeCompare(b.number)).map(q=>row(esc(q.number)+' · '+esc(q.name),q.total?'':'Sem chamadas no período',{...q,avgWait:q.avgWaitAnswered})).join('')+
+    (qs.length>1?row('Total','',{total:T.total,answered:T.answered,missed:T.missed,abandoned:T.abandoned,avgWait:avgW,maxWait:T.maxWait,avgTalk:avgT}).replace('<tr>','<tr style="background:var(--bg);font-weight:600">'):'');
 }
 const liveVisible=()=>{const v=document.querySelector('.view[data-view="filas"]');return JWT&&v&&!v.hidden&&FQ_TAB==='live'&&!document.hidden;};
 // Atualiza a cada 5 s só com a aba Ao vivo aberta e a página visível.

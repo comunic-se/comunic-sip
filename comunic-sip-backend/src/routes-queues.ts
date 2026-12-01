@@ -29,7 +29,7 @@ import {
   PbxApiError, describeDuplicate, openapiGet,
   findExtensionsByNumber, getExtensionById, listMohPlaylists,
   queryQueues, getQueue, findQueueByNumber, createQueue, updateQueue, deleteQueue,
-  queueAgentStatus, queueCallStatus, listPauseReasons, queueAgentLogin, queueAgentPause,
+  queueAgentStatus, queueCallStatus, listPauseReasons, queueAgentLogin, queueAgentPause, queuePerformance,
   RING_STRATEGIES, MAX_WAIT_LIMIT,
   type PbxCreds, type PbxQueue, type PbxQueueAgent, type QueueAgentRef, type RingStrategy,
 } from './yeastar.js';
@@ -385,6 +385,55 @@ async function readLive(ctx: Ctx) {
   return { at: Date.now(), pauseReasons, queues };
 }
 
+// ---------------------------------------------------------------------------
+// Relatório por fila (o PBX calcula; ver queuePerformance em yeastar.ts)
+// ---------------------------------------------------------------------------
+
+const REPORT_MAX_DAYS = 92;
+const REPORT_TTL_MS = 60_000;
+const reportCache = new Map<string, { at: number; data: Promise<unknown> }>();
+
+/** 'YYYY-MM-DD' -> Date UTC (meia-noite), ou null. */
+function parseDay(s: unknown): Date | null {
+  const m = String(s ?? '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return null;
+  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+  return d.getUTCDate() === +m[3] ? d : null;
+}
+const pbxDay = (d: Date, time: string) =>
+  `${String(d.getUTCMonth() + 1).padStart(2, '0')}/${String(d.getUTCDate()).padStart(2, '0')}/${d.getUTCFullYear()} ${time}`;
+
+async function readReport(ctx: Ctx, from: Date, to: Date) {
+  const links = await linksOf(ctx.companyId);
+  const rows = await queuePerformance(ctx.creds, links.map((l) => l.pbxQueueId), pbxDay(from, '00:00:00'), pbxDay(to, '23:59:59'));
+  // Defesa: só filas da empresa (o PBX é compartilhado), casando pelo número.
+  const byNum = new Map(rows.map((r) => [String(r.queue_num), r]));
+  const n = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+  return {
+    from: from.toISOString().slice(0, 10),
+    to: to.toISOString().slice(0, 10),
+    queues: links.map((l) => {
+      const r = byNum.get(l.queueNumber);
+      return {
+        number: l.queueNumber,
+        name: l.name,
+        total: n(r?.total_calls),
+        answered: n(r?.answered_calls),
+        missed: n(r?.missed_calls),
+        abandoned: n(r?.abandoned_calls),
+        answeredRate: n(r?.answered_rate),
+        missedRate: n(r?.missed_rate),
+        abandonedRate: n(r?.abandoned_rate),
+        avgWaitAnswered: n(r?.average_waiting_time),
+        avgWaitAll: n(r?.all_call_average_waiting_time),
+        maxWait: n(r?.max_waiting_time),
+        avgTalk: n(r?.average_talking_time),
+        avgHold: n(r?.average_hold_time),
+      };
+    }),
+  };
+}
+
 type AgentAction = 'login' | 'logout' | 'pause' | 'unpause';
 const AGENT_ACTIONS: AgentAction[] = ['login', 'logout', 'pause', 'unpause'];
 
@@ -438,6 +487,27 @@ export async function registerQueueRoutes(app: FastifyInstance): Promise<void> {
         hit = { at: Date.now(), data: readLive(ctx) };
         liveCache.set(ctx.companyId, hit);
         hit.data.catch(() => liveCache.delete(ctx.companyId));
+      }
+      return await hit.data;
+    } catch (e) { return fail(req, reply, e); }
+  });
+
+  // Relatório por fila no período (?from=YYYY-MM-DD&to=YYYY-MM-DD, até 92 dias).
+  app.get('/v1/panel/queues/report', { preHandler: requireAuth('view_queues') }, async (req, reply) => {
+    const user = req.user as PanelToken;
+    const q = req.query as { companyId?: string; from?: string; to?: string };
+    try {
+      const from = parseDay(q.from), to = parseDay(q.to);
+      if (!from || !to || from > to) throw new HttpError(400, 'período inválido (from/to em AAAA-MM-DD)');
+      if ((+to - +from) / 86_400_000 + 1 > REPORT_MAX_DAYS) throw new HttpError(400, `período de no máximo ${REPORT_MAX_DAYS} dias`);
+      const ctx = await context(user, q.companyId, 'view_queues');
+      const key = `${ctx.companyId}|${q.from}|${q.to}`;
+      let hit = reportCache.get(key);
+      if (!hit || Date.now() - hit.at > REPORT_TTL_MS) {
+        hit = { at: Date.now(), data: readReport(ctx, from, to) };
+        reportCache.set(key, hit);
+        hit.data.catch(() => reportCache.delete(key));
+        if (reportCache.size > 500) for (const [k, v] of reportCache) if (Date.now() - v.at > REPORT_TTL_MS) reportCache.delete(k);
       }
       return await hit.data;
     } catch (e) { return fail(req, reply, e); }

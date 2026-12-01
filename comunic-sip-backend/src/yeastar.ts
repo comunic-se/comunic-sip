@@ -452,6 +452,44 @@ export async function queueAgentPause(
   await openapiGet(pbx, 'v1.0/queue/agent_pause', q);
 }
 
+// ---------------------------------------------------------------------------
+// Relatório de desempenho de filas (call_report/list type=queueperformance).
+// Confirmado no PBX (01/12/2026, teste-relatorios-fila.mjs, firmware 83.25.0.27):
+//   - só a v1.0 devolve dados; a v2.0 responde SUCCESS vazio (dados "novos" são do 84.21+);
+//   - v1.0 só entende start_time/end_time em MM/DD/YYYY HH:mm:ss (outros formatos:
+//     SUCCESS vazio, sem erro!) — horário do PBX;
+//   - fila sem chamadas no período não aparece na lista;
+//   - o dia corrente vem vazio (o PBX consolida depois); queueperformanceactivity
+//     (por dia) e o detalhe por agente vieram vazios — não usar.
+// ---------------------------------------------------------------------------
+
+export interface PbxQueuePerformance {
+  queue: string;
+  queue_num: string;
+  total_calls: number;
+  answered_calls: number;
+  missed_calls: number;
+  abandoned_calls: number;
+  answered_rate: number;
+  missed_rate: number;
+  abandoned_rate: number;
+  average_waiting_time: number;
+  all_call_average_waiting_time: number;
+  max_waiting_time: number;
+  average_talking_time: number;
+  average_hold_time: number;
+  average_handle_time: number;
+}
+
+/** Datas em MM/DD/YYYY HH:mm:ss (horário do PBX). */
+export async function queuePerformance(pbx: PbxCreds, queueIds: number[], start: string, end: string): Promise<PbxQueuePerformance[]> {
+  if (!queueIds.length) return [];
+  const r = await openapiGet(pbx, 'v1.0/call_report/list', {
+    type: 'queueperformance', queue_id_list: queueIds.join(','), start_time: start, end_time: end,
+  });
+  return Array.isArray(r.queue_performance_list) ? r.queue_performance_list : [];
+}
+
 /** Exclui a fila (GET queue/delete). "Não encontrada" conta como sucesso. */
 export async function deleteQueue(pbx: PbxCreds, id: number): Promise<'deleted' | 'not_found'> {
   try {
