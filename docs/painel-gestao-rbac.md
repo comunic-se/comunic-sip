@@ -64,6 +64,7 @@ Escopos: `all` > `partner` > `company` > `department` > `self`. "—" = sem aces
 | `export_cdr` | all | partner | company | — | — | — |
 | `play_recording` (ouvir) | all | partner | company | — | department | self |
 | `download_recording` (baixar) | all | partner | company | — | — | — |
+| `send_to_crm` (anotar chamada num card) | all | partner | company | — | department | self |
 
 Fonte de verdade: `MATRIX` em `src/rbac.ts`.
 

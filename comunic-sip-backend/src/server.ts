@@ -14,6 +14,7 @@ import { registerAccessRoutes } from './routes-access.js';
 import { startCdrSync } from './cdr-sync.js';
 import { registerCallRoutes } from './routes-calls.js';
 import { registerQueueRoutes } from './routes-queues.js';
+import { registerCrmRoutes } from './routes-crm.js';
 import { registerRateLimit, LIMITS } from './rate-limit.js';
 
 const app = Fastify({ logger: true, trustProxy: config.trustProxy });
@@ -40,6 +41,7 @@ await registerEmergencyRoutes(app);
 await registerAccessRoutes(app);
 await registerCallRoutes(app);
 await registerQueueRoutes(app);
+await registerCrmRoutes(app);
 
 app.get('/health', async () => ({ ok: true }));
 

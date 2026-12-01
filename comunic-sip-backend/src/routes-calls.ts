@@ -18,7 +18,7 @@ import { LIMITS } from './rate-limit.js';
 import { ZipWriter } from './zip.js';
 
 const TZ = process.env.PBX_TIMEZONE_OFFSET ?? '-03:00';
-const TZ_MIN = (() => { const m = TZ.match(/^([+-])(\d{2}):(\d{2})$/); return m ? (m[1] === '-' ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3])) : -180; })();
+export const TZ_MIN = (() => { const m = TZ.match(/^([+-])(\d{2}):(\d{2})$/); return m ? (m[1] === '-' ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3])) : -180; })();
 const MAX_ROWS = 50_000;
 
 type Q = {
@@ -40,7 +40,7 @@ function local(dt: Date): { day: string; hour: number } {
 }
 
 /** Monta o filtro do Prisma conforme o escopo + filtros da tela. null = sem acesso. */
-async function scopedWhere(user: PanelToken, perm: Permission, q: Q): Promise<{ where: any; companyId: string | null } | null> {
+export async function scopedWhere(user: PanelToken, perm: Permission, q: Q): Promise<{ where: any; companyId: string | null } | null> {
   const scope = await effectiveScope(user, perm);
   if (!scope) return null;
   const and: any[] = [];
@@ -99,7 +99,7 @@ async function agentsIn(companyId: string, deptIds: string[]): Promise<string[]>
   return agents.filter((a) => a.departments.some((d) => deptIds.includes(d.departmentId))).map((a) => a.userId);
 }
 
-async function nameMap(companyId: string | null): Promise<Map<string, string>> {
+export async function nameMap(companyId: string | null): Promise<Map<string, string>> {
   if (!companyId) return new Map();
   const c = await prisma.company.findUnique({ where: { id: companyId } });
   if (!c?.helenaApiTokenEnc) return new Map();
@@ -107,8 +107,8 @@ async function nameMap(companyId: string | null): Promise<Map<string, string>> {
   return new Map(agents.map((a) => [a.userId, a.name ?? '']));
 }
 
-const DIR_PT: Record<string, string> = { Inbound: 'Recebida', Outbound: 'Efetuada', Internal: 'Interna' };
-const STATUS_PT: Record<string, string> = { ANSWERED: 'Atendida', 'NO ANSWER': 'Não atendida', BUSY: 'Ocupado', FAILED: 'Falhou', VOICEMAIL: 'Correio de voz' };
+export const DIR_PT: Record<string, string> = { Inbound: 'Recebida', Outbound: 'Efetuada', Internal: 'Interna' };
+export const STATUS_PT: Record<string, string> = { ANSWERED: 'Atendida', 'NO ANSWER': 'Não atendida', BUSY: 'Ocupado', FAILED: 'Falhou', VOICEMAIL: 'Correio de voz' };
 
 export async function registerCallRoutes(app: FastifyInstance): Promise<void> {
   // ---- Lista de chamadas ----
@@ -140,6 +140,23 @@ export async function registerCallRoutes(app: FastifyInstance): Promise<void> {
         hasRecording: c.recordingId != null, recordingSize: c.recordingSize,
         hasTranscript: c._count.transcripts > 0,
       })),
+    };
+  });
+
+  // ---- Uma chamada (link "abrir no painel" enviado ao CRM) ----
+  app.get('/v1/panel/calls/:id', { preHandler: requireAuth('view_cdr') }, async (req, reply) => {
+    const user = req.user as PanelToken;
+    const id = String((req.params as any).id);
+    const c = await prisma.call.findUnique({ where: { id }, include: { _count: { select: { transcripts: true } } } });
+    if (!c) return reply.code(404).send({ error: 'chamada não encontrada' });
+    const sw = await scopedWhere(user, 'view_cdr', { companyId: c.companyId ?? '*' });
+    if (!sw || !(await prisma.call.count({ where: { AND: [sw.where, { id }] } }))) return reply.code(403).send({ error: 'fora do seu escopo' });
+    const names = await nameMap(c.companyId);
+    return {
+      id: c.id, startedAt: c.startedAt, direction: c.direction, status: c.status,
+      fromNumber: c.fromNumber, fromName: c.fromName, toNumber: c.toNumber, toName: c.toName,
+      extension: c.extensionNumber, agent: c.helenaUserId ? names.get(c.helenaUserId) ?? null : null,
+      talk: c.talkDuration, ring: c.ringDuration, hasRecording: c.recordingId != null, hasTranscript: c._count.transcripts > 0,
     };
   });
 
@@ -410,14 +427,14 @@ const ZIP_MAX_BYTES = 1024 * 1024 * 1024; // 1 GB
 type CallRow = { pbxId: string | null; recordingId: number | null; recordingFile: string | null; startedAt: Date | null; fromNumber: string | null; toNumber: string | null };
 
 /** Nome do arquivo: gravacao-AAAAMMDDHHMM-<de>-<para>.<ext> (hora local do PBX). */
-function recordingName(call: CallRow): { name: string; ext: string } {
+export function recordingName(call: CallRow): { name: string; ext: string } {
   const ext = (call.recordingFile?.match(/\.(wav|mp3)$/i)?.[1] ?? 'wav').toLowerCase();
   const when = call.startedAt ? new Date(+call.startedAt + TZ_MIN * 60_000).toISOString().slice(0, 16).replace(/[-:T]/g, '') : 'sem-data';
   return { ext, name: `gravacao-${when}-${(call.fromNumber ?? '').replace(/\D/g, '')}-${(call.toNumber ?? '').replace(/\D/g, '')}.${ext}` };
 }
 
 /** Busca o áudio no PBX (proxy). Lança { code: 400 } se a API do PBX não estiver configurada. */
-async function fetchFromPbx(call: CallRow): Promise<Response> {
+export async function fetchFromPbx(call: CallRow): Promise<Response> {
   if (call.recordingId == null || !call.pbxId) throw new Error('chamada sem gravação');
   const pbx = await prisma.pbx.findUnique({ where: { id: call.pbxId } });
   if (!pbx?.clientIdEnc || !pbx.clientSecretEnc) throw { code: 400, msg: 'API do PBX não configurada' };

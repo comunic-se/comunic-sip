@@ -166,7 +166,18 @@ A coleta de CDR também busca, a cada `AI_SYNC_INTERVAL_MIN` (padrão 10 min), a
 |---|---|---|
 | GET | `/v1/panel/calls/:id/transcript` | `play_recording` e a chamada no escopo dessa permissão. `{ summary, segments: [{ speaker, agent, number, text, offset (s desde a 1ª fala), duration }] }`. Quem falou: ramal da chamada → `"4001 · Nome"`; outro número → `"Cliente"`. Auditoria `transcript_view` (no máx. 1 por pessoa/chamada a cada 10 min) |
 
-Em `/v1/panel/calls`, cada item ganha `hasTranscript` e o filtro `tr=1` traz só chamadas com transcrição.
+Em `/v1/panel/calls`, cada item ganha `hasTranscript` e o filtro `tr=1` traz só chamadas com transcrição. `GET /v1/panel/calls/:id` devolve uma chamada (`view_cdr`, no escopo) — usado pelo link `/painel#chamada=<id>`.
+
+### Enviar ao CRM (anotação num card do Comunic Chat)
+
+Permissão `send_to_crm` e a chamada no escopo dela. Usa o token da Helena da empresa. Transcrição só vai se a pessoa pode ouvir gravações (`play_recording`); áudio só se pode baixar (`download_recording`).
+
+| Método | Rota | Descrição |
+|---|---|---|
+| GET | `/v1/panel/calls/:id/crm` | `{ phone, contact: {id,name}\|null, cards: [{id,key,title,panelTitle,stepTitle,status}], panels: [{id,title,steps:[{id,title}]}], can: {transcript, audio} }`. Contato pelo número externo da chamada (com/sem 55); cards dele em todos os painéis (arquivados de fora) |
+| POST | `/v1/panel/calls/:id/crm` | `{ cardId \| newCard: {stepId,title}, details?, transcript?, audio?, link?, note? }` → anotação `POST /crm/v1/panel/card/{id}/note` em texto simples. Card novo leva o contato, se existir. Áudio: link temporário `GET /v1/public/rec/<token>/<arquivo>` (10 min, até 3 downloads, apagado logo após a anotação) que a Helena baixa e copia (`cdn.flw.chat`). Resposta `{ ok, cardId, cardKey, cardTitle, createdCard, audioOk }`. Auditoria `crm_note` |
+
+`PUBLIC_URL` (opcional) fixa o endereço usado nos links; vazio = deduz do pedido.
 
 ## Painel — sessão e acessos (JWT)
 

@@ -32,7 +32,8 @@ export type Permission =
   | 'provision_company' | 'manage_pbx' | 'manage_branding' | 'manage_roles' | 'manage_access'
   | 'view_extensions' | 'manage_extensions'
   | 'view_queues' | 'manage_queues'
-  | 'view_dashboard' | 'view_cdr' | 'export_cdr' | 'play_recording' | 'download_recording';
+  | 'view_dashboard' | 'view_cdr' | 'export_cdr' | 'play_recording' | 'download_recording'
+  | 'send_to_crm';
 
 export type DataScope = 'all' | 'partner' | 'company' | 'department' | 'self';
 
@@ -40,33 +41,33 @@ const MATRIX: Record<Role, Partial<Record<Permission, DataScope>>> = {
   SUPER_ADMIN: {
     provision_company: 'all', manage_pbx: 'all', manage_branding: 'all', manage_roles: 'all', manage_access: 'all',
     view_extensions: 'all', manage_extensions: 'all', view_queues: 'all', manage_queues: 'all',
-    view_dashboard: 'all', view_cdr: 'all', export_cdr: 'all', play_recording: 'all', download_recording: 'all',
+    view_dashboard: 'all', view_cdr: 'all', export_cdr: 'all', play_recording: 'all', download_recording: 'all', send_to_crm: 'all',
   },
   PARTNER_ADMIN: {
     provision_company: 'partner', manage_branding: 'partner', manage_roles: 'partner', manage_access: 'partner',
     view_extensions: 'partner', manage_extensions: 'partner', view_queues: 'partner', manage_queues: 'partner',
-    view_dashboard: 'partner', view_cdr: 'partner', export_cdr: 'partner', play_recording: 'partner', download_recording: 'partner',
+    view_dashboard: 'partner', view_cdr: 'partner', export_cdr: 'partner', play_recording: 'partner', download_recording: 'partner', send_to_crm: 'partner',
   },
   COMPANY_ADMIN: {
     manage_access: 'company', view_extensions: 'company', manage_extensions: 'company',
     view_queues: 'company', manage_queues: 'company',
-    view_dashboard: 'company', view_cdr: 'company', export_cdr: 'company', play_recording: 'company', download_recording: 'company',
+    view_dashboard: 'company', view_cdr: 'company', export_cdr: 'company', play_recording: 'company', download_recording: 'company', send_to_crm: 'company',
   },
   COMPANY_VIEWER: {
     view_extensions: 'company', view_queues: 'company', view_dashboard: 'company', view_cdr: 'company',
   },
   SUPERVISOR: {
-    view_extensions: 'department', view_queues: 'department', view_dashboard: 'department', view_cdr: 'department', play_recording: 'department',
+    view_extensions: 'department', view_queues: 'department', view_dashboard: 'department', view_cdr: 'department', play_recording: 'department', send_to_crm: 'department',
   },
   AGENT: {
-    view_extensions: 'self', view_dashboard: 'self', view_cdr: 'self', play_recording: 'self',
+    view_extensions: 'self', view_dashboard: 'self', view_cdr: 'self', play_recording: 'self', send_to_crm: 'self',
   },
 };
 
 /** Permissões ajustáveis por usuário (escopo da empresa). */
 export const GRANTABLE: Permission[] = [
   'view_extensions', 'manage_extensions', 'view_queues', 'manage_queues',
-  'view_dashboard', 'view_cdr', 'export_cdr', 'play_recording', 'download_recording', 'manage_access',
+  'view_dashboard', 'view_cdr', 'export_cdr', 'play_recording', 'download_recording', 'send_to_crm', 'manage_access',
 ];
 /** Só o master (escopo all/partner em manage_access) mexe nestas. */
 export const MASTER_ONLY: Permission[] = ['manage_access'];
@@ -179,6 +180,7 @@ export async function effectivePermissions(user: Caller): Promise<Partial<Record
   const all: Permission[] = [
     'provision_company', 'manage_pbx', 'manage_branding', 'manage_roles', 'manage_access',
     'view_extensions', 'manage_extensions', 'view_queues', 'manage_queues', 'view_dashboard', 'view_cdr', 'export_cdr', 'play_recording', 'download_recording',
+    'send_to_crm',
   ];
   const out: Partial<Record<Permission, DataScope>> = {};
   for (const p of all) {

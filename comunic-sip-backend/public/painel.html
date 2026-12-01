@@ -185,6 +185,11 @@
   dialog.modal.wide{width:min(640px,calc(100vw - 32px))}
   .note-box{background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:10px 12px;font-size:12.5px;color:var(--muted)}
   .dot.busy{background:var(--blue)}
+  .crm-cards{display:flex;flex-direction:column;gap:4px;max-height:220px;overflow-y:auto}
+  .crm-opt{display:flex;align-items:flex-start;gap:8px;padding:7px 10px;border:1px solid var(--border);border-radius:8px;cursor:pointer;font-size:13px}
+  .crm-opt:has(input:checked){border-color:var(--blue);background:var(--blue-softer)}
+  .crm-opt input{margin-top:2px;accent-color:var(--blue)}
+  .crm-what{display:grid;gap:6px;font-size:13px} .crm-what label{display:flex;align-items:center;gap:8px}
   .tr-summary{white-space:pre-wrap;color:var(--body);font-size:13px;line-height:1.5}
   .tr-conv{display:flex;flex-direction:column;gap:8px}
   .tr-line{max-width:85%;align-self:flex-start;background:var(--line);border-radius:12px 12px 12px 4px;padding:8px 11px}
@@ -489,6 +494,32 @@
           <div class="m-foot"><button class="btn ghost" id="dt-play" hidden>Ouvir gravação</button><button class="btn ghost" id="dt-copy">Copiar texto</button><button class="btn ghost" data-close>Fechar</button></div>
         </dialog>
 
+        <!-- Modal: enviar chamada ao CRM -->
+        <dialog class="modal wide" id="dlg-crm">
+          <div class="m-head"><div><div class="m-title" id="dcr-title">Enviar ao CRM</div><div class="u-sub" id="dcr-sub"></div></div><button class="m-close" data-close>×</button></div>
+          <div class="m-body">
+            <div class="u-sub" id="dcr-contact"></div>
+            <div class="m-sec">Card</div>
+            <div class="crm-cards" id="dcr-cards"></div>
+            <div id="dcr-new" hidden>
+              <div class="row2"><div><label class="lbl" for="dcr-panel">Painel</label><select class="field" id="dcr-panel"></select></div>
+                <div><label class="lbl" for="dcr-step">Etapa</label><select class="field" id="dcr-step"></select></div></div>
+              <div style="margin-top:10px"><label class="lbl" for="dcr-newtitle">Título do card</label><input class="field" id="dcr-newtitle" maxlength="200" autocomplete="off"></div>
+            </div>
+            <div class="m-sec">O que enviar na anotação</div>
+            <div class="crm-what">
+              <label><input type="checkbox" class="chk" id="dcr-details" checked> Dados da chamada (data, números, atendente, status, duração)</label>
+              <label><input type="checkbox" class="chk" id="dcr-tr"> Resumo e transcrição <span class="u-sub" id="dcr-tr-hint"></span></label>
+              <label><input type="checkbox" class="chk" id="dcr-audio"> Áudio da gravação (anexo) <span class="u-sub" id="dcr-audio-hint"></span></label>
+              <label><input type="checkbox" class="chk" id="dcr-link" checked> Link para abrir a chamada no painel</label>
+            </div>
+            <div><label class="lbl" for="dcr-note">Observação (opcional)</label><textarea class="field" id="dcr-note" rows="2" maxlength="2000" style="height:auto"></textarea></div>
+            <div class="hint">A anotação aparece no card do Comunic Chat. O áudio é copiado para o Comunic Chat na hora (o link usado para isso expira em minutos). Cada envio fica na auditoria.</div>
+            <div class="err" id="dcr-msg"></div>
+          </div>
+          <div class="m-foot"><button class="btn ghost" data-close>Cancelar</button><button class="btn" id="dcr-send">Enviar</button></div>
+        </dialog>
+
         <!-- Modal: pausar agente -->
         <dialog class="modal" id="dlg-pause">
           <div class="m-head"><div class="m-title" id="dpa-title">Pausar</div><button class="m-close" data-close>×</button></div>
@@ -592,7 +623,7 @@ async function showApp(sess){
   document.querySelectorAll('.nav-item').forEach(it=>{it.style.display=can(show[it.dataset.view])?'':'none';});
   $('#login').style.display='none'; $('#app').hidden=false;
   const first=[...document.querySelectorAll('.nav-item')].find(it=>it.style.display!=='none');
-  switchView(first?first.dataset.view:'ramais');
+  if(/^#chamada=/.test(location.hash)) openCallFromHash(); else switchView(first?first.dataset.view:'ramais');
 }
 
 async function api(path,opts={}){
@@ -676,7 +707,7 @@ async function loadAgentFilters(){
 }
 
 /* ---------- Ramais: Usuários | Grupos | Funções ---------- */
-const PERM_LABEL={view_extensions:'Ver ramais',manage_extensions:'Alterar ramais',view_queues:'Ver filas',manage_queues:'Alterar filas',view_dashboard:'Ver dashboard',view_cdr:'Ver chamadas',export_cdr:'Exportar chamadas',play_recording:'Ouvir gravações',download_recording:'Baixar gravações',manage_access:'Conceder acessos'};
+const PERM_LABEL={view_extensions:'Ver ramais',manage_extensions:'Alterar ramais',view_queues:'Ver filas',manage_queues:'Alterar filas',send_to_crm:'Enviar ao CRM',view_dashboard:'Ver dashboard',view_cdr:'Ver chamadas',export_cdr:'Exportar chamadas',play_recording:'Ouvir gravações',download_recording:'Baixar gravações',manage_access:'Conceder acessos'};
 const PROFILE_PT={SUPERADMIN:'Super Administrador',SUPERADMINISTRADOR:'Super Administrador',OWNER:'Proprietário',ADMIN:'Administrador',ADMINISTRADOR:'Administrador',AGENT:'Atendente',ATENDENTE:'Atendente',RESTRICTEDAGENT:'Atendente restrito'};
 const profilePt=(p)=>PROFILE_PT[String(p||'').toUpperCase().replace(/[^A-Z]/g,'')]||p||'';
 const SRC_LABEL={master:'master',role:'padrão do papel',profile:'regra da função',group:'regra do grupo',user:'ajuste individual'};
@@ -1426,9 +1457,9 @@ async function loadChamadas(){
   try{
     const p=chFilters();p.set('page',CH_PAGE);p.set('pageSize',50);
     const r=await api('/v1/panel/calls?'+p);
-    CH_TOTAL=r.total; CH_ITEMS=r.items; CH_CAN={play:!!r.canPlay,download:!!r.canDownload};
+    CH_TOTAL=r.total; CH_ITEMS=r.items; CH_CAN={play:!!r.canPlay,download:!!r.canDownload,crm:can('send_to_crm')};
     $('#ch-rec-wrap').hidden=!(CH_CAN.play||CH_CAN.download); $('#ch-tr-wrap').hidden=!CH_CAN.play;
-    $('#ch-selth').hidden=!CH_CAN.download; $('#ch-act-th').hidden=!(CH_CAN.play||CH_CAN.download);
+    $('#ch-selth').hidden=!CH_CAN.download; $('#ch-act-th').hidden=!(CH_CAN.play||CH_CAN.download||CH_CAN.crm);
     $('#ch-count').textContent=r.total?((CH_PAGE-1)*50+1)+'–'+Math.min(CH_PAGE*50,r.total)+' de '+r.total.toLocaleString('pt-BR'):'';
     $('#ch-prev').disabled=CH_PAGE<=1; $('#ch-next').disabled=CH_PAGE*50>=r.total;
     if(!r.items.length){rows.innerHTML='<tr><td colspan="9" class="empty-cdr">Nenhuma chamada no período.</td></tr>';updateSelbar();return;}
@@ -1443,15 +1474,17 @@ async function loadChamadas(){
         '<td>'+(c.agent?esc(c.agent):'<span class="muted">—</span>')+'</td>'+
         '<td><span class="badge '+st[0]+'">'+esc(st[1])+'</span></td>'+
         '<td class="num">'+(c.status==='ANSWERED'?fmtDur(c.talk):'—')+'</td>'+
-        ((CH_CAN.play||CH_CAN.download)?'<td><div class="row-actions">'+((c.hasRecording||(c.hasTranscript&&CH_CAN.play))?
+        ((CH_CAN.play||CH_CAN.download||CH_CAN.crm)?'<td><div class="row-actions">'+((c.hasRecording||(c.hasTranscript&&CH_CAN.play)||CH_CAN.crm)?
           (c.hasTranscript&&CH_CAN.play?'<button class="act act-tr" title="Transcrição e resumo da IA do PBX">'+TR_ICON+'Transcrição</button>':'')+
           (c.hasRecording&&CH_CAN.play?'<button class="act act-play" title="Ouvir">'+PLAY_ICON+'Ouvir</button>':'')+
-          (c.hasRecording&&CH_CAN.download?'<button class="act act-dl" title="Baixar esta gravação">'+DL_ICON+'Baixar</button>':'')
+          (c.hasRecording&&CH_CAN.download?'<button class="act act-dl" title="Baixar esta gravação">'+DL_ICON+'Baixar</button>':'')+
+          (CH_CAN.crm&&c.direction!=='Internal'?'<button class="act act-crm" title="Anotar esta chamada num card do CRM">'+CRM_ICON+'CRM</button>':'')
           :'<span class="muted" style="font-size:12px">—</span>')+'</div></td>':'');
       const cb=tr.querySelector('td.sel input');
       if(cb) cb.onchange=()=>{if(cb.checked)CH_SEL.set(c.id,c);else CH_SEL.delete(c.id);updateSelbar();};
       const pl=tr.querySelector('.act-play'); if(pl) pl.onclick=()=>playRecording(c);
       const tb=tr.querySelector('.act-tr'); if(tb) tb.onclick=()=>openTranscript(c);
+      const cr=tr.querySelector('.act-crm'); if(cr) cr.onclick=()=>openCrm(c);
       const dl=tr.querySelector('.act-dl'); if(dl) dl.onclick=()=>downloadRecording(c,dl);
       rows.appendChild(tr);
     }
@@ -1513,6 +1546,78 @@ $('#dt-copy').onclick=async()=>{
   try{ await navigator.clipboard.writeText(transcriptText()); $('#dt-msg').style.color='var(--green)'; $('#dt-msg').textContent='Copiado.'; }
   catch{ $('#dt-msg').style.color=''; $('#dt-msg').textContent='Não consegui copiar (o navegador bloqueou).'; }
 };
+/* ---------- Enviar ao CRM (anotação num card da Helena) ---------- */
+const CRM_ICON='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4.5v15m6-15v15M3.75 4.5h16.5a.75.75 0 01.75.75v13.5a.75.75 0 01-.75.75H3.75a.75.75 0 01-.75-.75V5.25a.75.75 0 01.75-.75z"/></svg>';
+let CRM_CALL=null, CRM=null;
+function crmTitleDefault(c){
+  const who=c.direction==='Inbound'?(c.fromName||c.fromNumber):(c.toName||c.toNumber);
+  return 'Ligação '+(c.direction==='Inbound'?'de ':'para ')+(who||'')+' · '+(c.startedAt?new Date(c.startedAt).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'');
+}
+async function openCrm(c){
+  CRM_CALL=c; CRM=null;
+  $('#dcr-title').textContent='Enviar ao CRM · '+(c.fromName||c.fromNumber||'—')+' → '+(c.toName||c.toNumber||'—');
+  $('#dcr-sub').textContent=c.startedAt?new Date(c.startedAt).toLocaleString('pt-BR'):'';
+  $('#dcr-msg').textContent=''; $('#dcr-msg').style.color='';
+  $('#dcr-cards').innerHTML='<div class="muted">Procurando o contato e os cards…</div>'; $('#dcr-new').hidden=true; $('#dcr-contact').textContent='';
+  $('#dcr-send').disabled=true;
+  $('#dlg-crm').showModal();
+  try{
+    CRM=await api('/v1/panel/calls/'+encodeURIComponent(c.id)+'/crm');
+    $('#dcr-contact').textContent=CRM.contact?('Contato: '+(CRM.contact.name||'sem nome')+' · '+(CRM.phone||'')):('Nenhum contato no Comunic Chat com o número '+(CRM.phone||'desta chamada')+'.');
+    const box=$('#dcr-cards'); box.innerHTML='';
+    const opt=(val,html,checked)=>{const l=document.createElement('label');l.className='crm-opt';l.innerHTML='<input type="radio" name="dcr-card" value="'+esc(val)+'"'+(checked?' checked':'')+'><span>'+html+'</span>';box.appendChild(l);return l;};
+    CRM.cards.forEach((k,i)=>opt(k.id,'<b>'+esc(k.key||'')+'</b> '+esc(k.title)+'<span class="u-sub"> · '+esc(k.panelTitle)+' › '+esc(k.stepTitle)+(k.status!=='OPEN'?' · '+esc(k.status==='WON'?'ganho':k.status==='LOST'?'perdido':k.status):'')+'</span>',i===0));
+    if(CRM.contact&&!CRM.cards.length) box.innerHTML='<div class="muted" style="margin-bottom:4px">Este contato ainda não tem card.</div>';
+    opt('__new','<b>Criar card novo</b>'+(CRM.contact?' (com o contato)':''),!CRM.cards.length);
+    box.querySelectorAll('input[name="dcr-card"]').forEach(r=>r.onchange=crmShowNew);
+    // Painel/etapa para card novo
+    $('#dcr-panel').innerHTML=CRM.panels.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.title)+'</option>').join('');
+    $('#dcr-panel').onchange=crmFillSteps; crmFillSteps();
+    $('#dcr-newtitle').value=crmTitleDefault(c);
+    // O que enviar
+    $('#dcr-tr').disabled=!CRM.can.transcript; $('#dcr-tr').checked=CRM.can.transcript;
+    $('#dcr-tr-hint').textContent=CRM.can.transcript?'':(c.hasTranscript?'(sem permissão)':'(sem transcrição)');
+    $('#dcr-audio').disabled=!CRM.can.audio; $('#dcr-audio').checked=false;
+    $('#dcr-audio-hint').textContent=CRM.can.audio?'':(c.hasRecording?'(precisa da permissão de baixar gravações)':'(sem gravação)');
+    $('#dcr-details').checked=true; $('#dcr-link').checked=true; $('#dcr-note').value='';
+    crmShowNew(); $('#dcr-send').disabled=false;
+  }catch(e){ $('#dcr-cards').innerHTML=''; $('#dcr-msg').textContent=e.message; }
+}
+function crmFillSteps(){
+  const p=(CRM&&CRM.panels||[]).find(x=>x.id===$('#dcr-panel').value);
+  $('#dcr-step').innerHTML=(p?p.steps:[]).map(s=>'<option value="'+esc(s.id)+'">'+esc(s.title)+'</option>').join('');
+}
+function crmShowNew(){ const v=(document.querySelector('input[name="dcr-card"]:checked')||{}).value; $('#dcr-new').hidden=v!=='__new'; }
+$('#dcr-send').onclick=async()=>{
+  const btn=$('#dcr-send'), v=(document.querySelector('input[name="dcr-card"]:checked')||{}).value;
+  if(!v){$('#dcr-msg').textContent='Escolha um card.';return;}
+  const body={details:$('#dcr-details').checked,transcript:$('#dcr-tr').checked,audio:$('#dcr-audio').checked,link:$('#dcr-link').checked,note:$('#dcr-note').value.trim()};
+  if(v==='__new'){ body.newCard={stepId:$('#dcr-step').value,title:$('#dcr-newtitle').value.trim()}; if(!body.newCard.stepId||!body.newCard.title){$('#dcr-msg').textContent='Escolha a etapa e o título do card novo.';return;} }
+  else body.cardId=v;
+  btn.disabled=true; btn.textContent=body.audio?'Enviando (com áudio)…':'Enviando…'; $('#dcr-msg').textContent='';
+  try{
+    const r=await api('/v1/panel/calls/'+encodeURIComponent(CRM_CALL.id)+'/crm',{method:'POST',body:JSON.stringify(body)});
+    $('#dcr-msg').style.color=r.audioOk?'var(--green)':'';
+    $('#dcr-msg').textContent=(r.createdCard?'Card criado e anotado':'Anotado no card')+' '+(r.cardKey||'')+(r.cardTitle?' · '+r.cardTitle:'')+'.'+(r.audioOk?'':' O áudio não foi anexado (o Comunic Chat não conseguiu baixar); o restante foi enviado.');
+    btn.textContent='Enviado';
+    setTimeout(()=>{ if($('#dlg-crm').open&&btn.textContent==='Enviado') $('#dlg-crm').close(); },2500);
+  }catch(e){ $('#dcr-msg').style.color=''; $('#dcr-msg').textContent=e.message; btn.disabled=false; btn.textContent='Enviar'; return; }
+  setTimeout(()=>{btn.disabled=false;btn.textContent='Enviar';},2600);
+};
+
+/* Link "Abrir no painel" (#chamada=<id>) enviado ao CRM: abre a chamada direto. */
+async function openCallFromHash(){
+  const m=location.hash.match(/^#chamada=([0-9a-f-]{36})$/i); if(!m||!can('view_cdr')) return;
+  history.replaceState(null,'',location.pathname+location.search);
+  switchView('chamadas');
+  try{
+    const c=await api('/v1/panel/calls/'+m[1]);
+    CH_CAN.play=can('play_recording'); CH_CAN.download=can('download_recording');
+    if(c.hasTranscript&&CH_CAN.play) openTranscript(c); else if(c.hasRecording&&CH_CAN.play) playRecording(c);
+    else { $('#ch-msg').style.color=''; $('#ch-msg').textContent='Chamada de '+new Date(c.startedAt).toLocaleString('pt-BR')+' aberta pelo link do CRM.'; }
+  }catch(e){ $('#ch-msg').textContent='Link do CRM: '+e.message; }
+}
+
 // Fecha a janela para o player do rodapé ficar acessível.
 $('#dt-play').onclick=()=>{ if(TR_CALL){ $('#dlg-transcript').close(); playRecording(TR_CALL); } };
 
