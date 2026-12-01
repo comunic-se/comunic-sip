@@ -185,6 +185,13 @@
   dialog.modal.wide{width:min(640px,calc(100vw - 32px))}
   .note-box{background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:10px 12px;font-size:12.5px;color:var(--muted)}
   .dot.busy{background:var(--blue)}
+  .tr-summary{white-space:pre-wrap;color:var(--body);font-size:13px;line-height:1.5}
+  .tr-conv{display:flex;flex-direction:column;gap:8px}
+  .tr-line{max-width:85%;align-self:flex-start;background:var(--line);border-radius:12px 12px 12px 4px;padding:8px 11px}
+  .tr-line.agent{align-self:flex-end;background:var(--blue-softer);border-radius:12px 12px 4px 12px}
+  .tr-who{font-size:11px;font-weight:700;color:var(--muted);margin-bottom:2px}
+  .tr-line.agent .tr-who{color:var(--blue-dark)}
+  .tr-text{font-size:13.5px;line-height:1.45;color:var(--ink);white-space:pre-wrap}
   .live-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(420px,1fr));gap:16px}
   .live-card{padding:14px 16px}
   .live-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:10px}
@@ -342,6 +349,7 @@
             <select class="field fsel" id="ch-group" hidden><option value="">Todos os grupos</option></select>
             <select class="field fsel" id="ch-agent" hidden><option value="">Todos os atendentes</option></select>
             <label class="switch" id="ch-rec-wrap" hidden><input type="checkbox" id="ch-rec"><span class="trk"></span>Só com gravação</label>
+            <label class="switch" id="ch-tr-wrap" hidden><input type="checkbox" id="ch-tr"><span class="trk"></span>Só com transcrição</label>
           </div>
           <div class="selbar" id="ch-selbar" hidden>
             <span id="ch-selcount"></span><div class="spacer"></div>
@@ -466,6 +474,19 @@
             </div>
             <button class="btn ghost" data-close>Cancelar</button><button class="btn" id="dq-save">Salvar</button>
           </div>
+        </dialog>
+
+        <!-- Modal: transcrição da chamada -->
+        <dialog class="modal wide" id="dlg-transcript">
+          <div class="m-head"><div><div class="m-title" id="dt-title">—</div><div class="u-sub" id="dt-sub"></div></div><button class="m-close" data-close>×</button></div>
+          <div class="m-body">
+            <div id="dt-summary-wrap" hidden><div class="m-sec">Resumo da IA</div><div class="note-box tr-summary" id="dt-summary"></div></div>
+            <div class="m-sec">Transcrição</div>
+            <div class="tr-conv" id="dt-conv"></div>
+            <div class="hint">Gerada pela IA do PBX; pode conter erros. Ver a transcrição fica registrado na auditoria.</div>
+            <div class="err" id="dt-msg"></div>
+          </div>
+          <div class="m-foot"><button class="btn ghost" id="dt-play" hidden>Ouvir gravação</button><button class="btn ghost" id="dt-copy">Copiar texto</button><button class="btn ghost" data-close>Fechar</button></div>
         </dialog>
 
         <!-- Modal: pausar agente -->
@@ -1382,8 +1403,8 @@ const DIR_ICON={Inbound:'<svg viewBox="0 0 24 24" fill="none" stroke="currentCol
   Outbound:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 19.5l15-15m0 0H8.25m11.25 0v11.25"/></svg>Efetuada',
   Internal:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7.5 21L3 16.5m0 0L7.5 12M3 16.5h13.5m0-13.5L21 7.5m0 0L16.5 12M21 7.5H7.5"/></svg>Interna'};
 const ST={ANSWERED:['ok','Atendida'],'NO ANSWER':['warn','Não atendida'],BUSY:['warn','Ocupado'],FAILED:['off','Falhou'],VOICEMAIL:['off','Correio de voz']};
-function chFilters(){const p=new URLSearchParams();for(const [k,id] of [['q','#ch-q'],['from','#ch-from'],['to','#ch-to'],['type','#ch-type'],['status','#ch-status'],['group','#ch-group'],['userId','#ch-agent']]){const v=$(id).value.trim();if(v)p.set(k,v);}if($('#ch-rec').checked)p.set('rec','1');return p;}
-let chTimer; ['#ch-q','#ch-from','#ch-to','#ch-type','#ch-status','#ch-group','#ch-agent','#ch-rec'].forEach(id=>$(id).addEventListener(id==='#ch-q'?'input':'change',()=>{clearTimeout(chTimer);chTimer=setTimeout(()=>{CH_PAGE=1;loadChamadas();},300);}));
+function chFilters(){const p=new URLSearchParams();for(const [k,id] of [['q','#ch-q'],['from','#ch-from'],['to','#ch-to'],['type','#ch-type'],['status','#ch-status'],['group','#ch-group'],['userId','#ch-agent']]){const v=$(id).value.trim();if(v)p.set(k,v);}if($('#ch-rec').checked)p.set('rec','1');if($('#ch-tr').checked)p.set('tr','1');return p;}
+let chTimer; ['#ch-q','#ch-from','#ch-to','#ch-type','#ch-status','#ch-group','#ch-agent','#ch-rec','#ch-tr'].forEach(id=>$(id).addEventListener(id==='#ch-q'?'input':'change',()=>{clearTimeout(chTimer);chTimer=setTimeout(()=>{CH_PAGE=1;loadChamadas();},300);}));
 $('#ch-prev').onclick=()=>{if(CH_PAGE>1){CH_PAGE--;loadChamadas();}};
 $('#ch-next').onclick=()=>{if(CH_PAGE*50<CH_TOTAL){CH_PAGE++;loadChamadas();}};
 $('#ch-export').onclick=async()=>{
@@ -1406,7 +1427,7 @@ async function loadChamadas(){
     const p=chFilters();p.set('page',CH_PAGE);p.set('pageSize',50);
     const r=await api('/v1/panel/calls?'+p);
     CH_TOTAL=r.total; CH_ITEMS=r.items; CH_CAN={play:!!r.canPlay,download:!!r.canDownload};
-    $('#ch-rec-wrap').hidden=!(CH_CAN.play||CH_CAN.download);
+    $('#ch-rec-wrap').hidden=!(CH_CAN.play||CH_CAN.download); $('#ch-tr-wrap').hidden=!CH_CAN.play;
     $('#ch-selth').hidden=!CH_CAN.download; $('#ch-act-th').hidden=!(CH_CAN.play||CH_CAN.download);
     $('#ch-count').textContent=r.total?((CH_PAGE-1)*50+1)+'–'+Math.min(CH_PAGE*50,r.total)+' de '+r.total.toLocaleString('pt-BR'):'';
     $('#ch-prev').disabled=CH_PAGE<=1; $('#ch-next').disabled=CH_PAGE*50>=r.total;
@@ -1422,13 +1443,15 @@ async function loadChamadas(){
         '<td>'+(c.agent?esc(c.agent):'<span class="muted">—</span>')+'</td>'+
         '<td><span class="badge '+st[0]+'">'+esc(st[1])+'</span></td>'+
         '<td class="num">'+(c.status==='ANSWERED'?fmtDur(c.talk):'—')+'</td>'+
-        ((CH_CAN.play||CH_CAN.download)?'<td><div class="row-actions">'+(c.hasRecording?
-          (CH_CAN.play?'<button class="act act-play" title="Ouvir">'+PLAY_ICON+'Ouvir</button>':'')+
-          (CH_CAN.download?'<button class="act act-dl" title="Baixar esta gravação">'+DL_ICON+'Baixar</button>':'')
+        ((CH_CAN.play||CH_CAN.download)?'<td><div class="row-actions">'+((c.hasRecording||(c.hasTranscript&&CH_CAN.play))?
+          (c.hasTranscript&&CH_CAN.play?'<button class="act act-tr" title="Transcrição e resumo da IA do PBX">'+TR_ICON+'Transcrição</button>':'')+
+          (c.hasRecording&&CH_CAN.play?'<button class="act act-play" title="Ouvir">'+PLAY_ICON+'Ouvir</button>':'')+
+          (c.hasRecording&&CH_CAN.download?'<button class="act act-dl" title="Baixar esta gravação">'+DL_ICON+'Baixar</button>':'')
           :'<span class="muted" style="font-size:12px">—</span>')+'</div></td>':'');
       const cb=tr.querySelector('td.sel input');
       if(cb) cb.onchange=()=>{if(cb.checked)CH_SEL.set(c.id,c);else CH_SEL.delete(c.id);updateSelbar();};
       const pl=tr.querySelector('.act-play'); if(pl) pl.onclick=()=>playRecording(c);
+      const tb=tr.querySelector('.act-tr'); if(tb) tb.onclick=()=>openTranscript(c);
       const dl=tr.querySelector('.act-dl'); if(dl) dl.onclick=()=>downloadRecording(c,dl);
       rows.appendChild(tr);
     }
@@ -1457,6 +1480,42 @@ $('#ch-zip').onclick=async()=>{
   }catch(e){$('#ch-msg').textContent=e.message;}
   finally{btn.disabled=false;btn.innerHTML=old;}
 };
+/* Transcrição e resumo (IA do PBX). Texto sempre inserido como texto (nunca HTML do PBX). */
+const TR_ICON='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7.5 8.25h9m-9 3H12m-9.75 1.51c0 1.6 1.123 2.994 2.707 3.227 1.129.166 2.27.293 3.423.379.35.026.67.21.865.501L12 21l2.755-4.133a1.14 1.14 0 01.865-.501 48.172 48.172 0 003.423-.379c1.584-.233 2.707-1.626 2.707-3.228V6.741c0-1.602-1.123-2.995-2.707-3.228A48.394 48.394 0 0012 3c-2.392 0-4.744.175-7.043.513C3.373 3.746 2.25 5.14 2.25 6.741v6.018z"/></svg>';
+let TR_CALL=null, TR_DATA=null;
+async function openTranscript(c){
+  TR_CALL=c; TR_DATA=null;
+  $('#dt-title').textContent=(c.fromName||c.fromNumber||'—')+' → '+(c.toName||c.toNumber||'—');
+  $('#dt-sub').textContent=(c.startedAt?new Date(c.startedAt).toLocaleString('pt-BR'):'')+(c.agent?' · '+c.agent:'')+(c.status==='ANSWERED'&&c.talk?' · '+fmtDur(c.talk):'');
+  $('#dt-summary-wrap').hidden=true; $('#dt-conv').innerHTML='<div class="muted">Carregando…</div>'; $('#dt-msg').textContent='';
+  $('#dt-play').hidden=!(c.hasRecording&&CH_CAN.play);
+  $('#dlg-transcript').showModal();
+  try{
+    TR_DATA=await api('/v1/panel/calls/'+encodeURIComponent(c.id)+'/transcript');
+    $('#dt-summary').textContent=TR_DATA.summary||''; $('#dt-summary-wrap').hidden=!TR_DATA.summary;
+    const box=$('#dt-conv'); box.innerHTML='';
+    if(!TR_DATA.segments.length){box.innerHTML='<div class="muted">A IA não registrou falas nesta chamada.</div>';return;}
+    for(const s of TR_DATA.segments){
+      const d=document.createElement('div'); d.className='tr-line'+(s.agent?' agent':'');
+      const h=document.createElement('div'); h.className='tr-who'; h.textContent=s.speaker+(s.offset!=null?' · '+mmssTr(s.offset):'');
+      const t=document.createElement('div'); t.className='tr-text'; t.textContent=s.text;
+      d.append(h,t); box.appendChild(d);
+    }
+  }catch(e){ $('#dt-conv').innerHTML=''; $('#dt-msg').textContent=e.message; }
+}
+const mmssTr=(s)=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
+function transcriptText(){
+  if(!TR_DATA) return '';
+  const c=TR_CALL, head=$('#dt-title').textContent+'\n'+$('#dt-sub').textContent;
+  return head+(TR_DATA.summary?'\n\nResumo\n'+TR_DATA.summary:'')+'\n\nTranscrição\n'+TR_DATA.segments.map(s=>'['+(s.offset!=null?mmssTr(s.offset):'—')+'] '+s.speaker+': '+s.text).join('\n');
+}
+$('#dt-copy').onclick=async()=>{
+  try{ await navigator.clipboard.writeText(transcriptText()); $('#dt-msg').style.color='var(--green)'; $('#dt-msg').textContent='Copiado.'; }
+  catch{ $('#dt-msg').style.color=''; $('#dt-msg').textContent='Não consegui copiar (o navegador bloqueou).'; }
+};
+// Fecha a janela para o player do rodapé ficar acessível.
+$('#dt-play').onclick=()=>{ if(TR_CALL){ $('#dlg-transcript').close(); playRecording(TR_CALL); } };
+
 /* Busca o áudio com o token (o <audio> não envia cabeçalho) e toca a partir da memória. */
 async function fetchRecording(id,download){
   const r=await fetch('/v1/panel/calls/'+encodeURIComponent(id)+'/recording'+(download?'?download=1':''),{headers:{Authorization:'Bearer '+JWT}});

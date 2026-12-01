@@ -24,6 +24,7 @@ const MAX_ROWS = 50_000;
 type Q = {
   from?: string; to?: string; type?: string; status?: string; q?: string; userId?: string; companyId?: string;
   /** setor (departmentId do Comunic Chat) */ group?: string; /** '1' = só com gravação */ rec?: string;
+  /** '1' = só com transcrição */ tr?: string;
   page?: string; pageSize?: string;
 };
 
@@ -74,6 +75,7 @@ async function scopedWhere(user: PanelToken, perm: Permission, q: Q): Promise<{ 
     and.push({ OR: [{ helenaUserId: { in: ids } }, { otherUserId: { in: ids } }] });
   }
   if (q.rec === '1') and.push({ recordingId: { not: null } });
+  if (q.tr === '1') and.push({ transcripts: { some: {} } });
 
   const from = day(q.from, false), to = day(q.to, true);
   if (from || to) and.push({ startedAt: { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) } });
@@ -119,7 +121,10 @@ export async function registerCallRoutes(app: FastifyInstance): Promise<void> {
     const page = Math.max(1, Number(q.page) || 1);
     const [total, rows, names, canPlay, canDownload] = await Promise.all([
       prisma.call.count({ where: sw.where }),
-      prisma.call.findMany({ where: sw.where, orderBy: { startedAt: 'desc' }, skip: (page - 1) * pageSize, take: pageSize }),
+      prisma.call.findMany({
+        where: sw.where, orderBy: { startedAt: 'desc' }, skip: (page - 1) * pageSize, take: pageSize,
+        include: { _count: { select: { transcripts: true } } },
+      }),
       nameMap(sw.companyId),
       effectiveScope(user, 'play_recording'),
       effectiveScope(user, 'download_recording'),
@@ -133,8 +138,25 @@ export async function registerCallRoutes(app: FastifyInstance): Promise<void> {
         extension: c.extensionNumber, agent: c.helenaUserId ? names.get(c.helenaUserId) ?? null : null,
         talk: c.talkDuration, ring: c.ringDuration, did: c.did, trunk: c.trunk,
         hasRecording: c.recordingId != null, recordingSize: c.recordingSize,
+        hasTranscript: c._count.transcripts > 0,
       })),
     };
+  });
+
+  // ---- Transcrição e resumo (IA do PBX) ----
+  // Mesmo cuidado da gravação: é o conteúdo da conversa, então exige ouvir gravações
+  // (play_recording) e a chamada no escopo dessa permissão.
+  app.get('/v1/panel/calls/:id/transcript', { preHandler: requireAuth('play_recording') }, async (req, reply) => {
+    const user = req.user as PanelToken;
+    const id = String((req.params as any).id);
+    const call = await prisma.call.findUnique({ where: { id }, include: { transcripts: { orderBy: { legTime: 'asc' } } } });
+    if (!call || !call.transcripts.length) return reply.code(404).send({ error: 'esta chamada não tem transcrição' });
+    const sw = await scopedWhere(user, 'play_recording', { companyId: call.companyId ?? '*' });
+    if (!sw || !(await prisma.call.count({ where: { AND: [sw.where, { id }] } }))) {
+      return reply.code(403).send({ error: 'fora do seu escopo' });
+    }
+    await auditTranscript(user, call.companyId, id);
+    return transcriptOf(call, await nameMap(call.companyId));
   });
 
   // ---- Gravações: áudio (proxy autenticado; ?download=1 baixa) ----
@@ -344,6 +366,42 @@ async function auditRecording(user: PanelToken, companyId: string | null, callId
   await prisma.auditLog.create({
     data: { companyId, actor: user.userId, action: download ? 'recording_download' : 'recording_play', payload: { callId } },
   });
+}
+
+// Auditoria da transcrição: no máximo 1 registro por pessoa/chamada a cada 10 min.
+const read = new Map<string, number>();
+async function auditTranscript(user: PanelToken, companyId: string | null, callId: string): Promise<void> {
+  const key = `${user.userId}|${callId}`;
+  if ((read.get(key) ?? 0) > Date.now() - 10 * 60_000) return;
+  read.set(key, Date.now());
+  await prisma.auditLog.create({ data: { companyId, actor: user.userId, action: 'transcript_view', payload: { callId } } });
+}
+
+type Segment = { n: string; t: string; at: number; d: number };
+
+/**
+ * Transcrição pronta para exibir: quem falou vira "Ramal 4001 · Nome" (ramal da chamada)
+ * ou "Cliente" (o outro número). Tempos relativos ao início da conversa.
+ */
+export function transcriptOf(
+  call: { fromNumber: string | null; toNumber: string | null; extensionNumber: string | null; otherExtension: string | null; helenaUserId: string | null; otherUserId: string | null; transcripts: { legId: string; segments: unknown; summary: string | null }[] },
+  names: Map<string, string>,
+) {
+  const extName = new Map<string, string>();
+  if (call.extensionNumber) extName.set(call.extensionNumber, call.helenaUserId ? names.get(call.helenaUserId) ?? '' : '');
+  if (call.otherExtension) extName.set(call.otherExtension, call.otherUserId ? names.get(call.otherUserId) ?? '' : '');
+  const who = (n: string) => {
+    if (extName.has(n)) { const nm = extName.get(n); return { speaker: nm ? `${n} · ${nm}` : `Ramal ${n}`, agent: true }; }
+    return { speaker: 'Cliente', agent: false };
+  };
+  const all = call.transcripts.flatMap((t) => (Array.isArray(t.segments) ? (t.segments as Segment[]) : []));
+  const t0 = all.reduce((m, s) => (s.at && s.at < m ? s.at : m), Infinity);
+  return {
+    summary: call.transcripts.map((t) => t.summary).filter(Boolean).join('\n\n') || null,
+    segments: all
+      .sort((a, b) => a.at - b.at)
+      .map((s) => ({ ...who(s.n), number: s.n, text: s.t, offset: Number.isFinite(t0) && s.at ? Math.round((s.at - t0) / 1000) : null, duration: s.d })),
+  };
 }
 
 const ZIP_MAX_FILES = 200;

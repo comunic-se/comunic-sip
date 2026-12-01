@@ -158,6 +158,16 @@ Dados coletados do PBX pela OpenAPI (ver `integracoes-helena-yeastar.md`). Filtr
 
 O cadastro do PBX (`POST/PATCH /v1/panel/pbx`) aceita `apiClientId` + `apiClientSecret` (Integrations → API), testados antes de salvar e cifrados; o `GET` informa só `apiConfigured`, `cdrSyncedAt` e `cdrSyncError`.
 
+### Transcrição (IA do PBX)
+
+A coleta de CDR também busca, a cada `AI_SYNC_INTERVAL_MIN` (padrão 10 min), a transcrição e o resumo gerados pela IA do PBX (`cdr/aidownload` v2.0 — funciona no firmware 83.25). O arquivo traz todos os clientes do PBX; só ficam os trechos de chamadas já gravadas em `calls`, na tabela `call_transcript` (um registro por trecho/leg). Primeira vez: `CDR_BACKFILL_DAYS`, um dia por vez; depois, as últimas 6 h. O resumo chega em HTML e é guardado como **texto simples**. `AI_SYNC_ENABLED=false` desliga. Falha aqui só vai para o log.
+
+| Método | Rota | Descrição |
+|---|---|---|
+| GET | `/v1/panel/calls/:id/transcript` | `play_recording` e a chamada no escopo dessa permissão. `{ summary, segments: [{ speaker, agent, number, text, offset (s desde a 1ª fala), duration }] }`. Quem falou: ramal da chamada → `"4001 · Nome"`; outro número → `"Cliente"`. Auditoria `transcript_view` (no máx. 1 por pessoa/chamada a cada 10 min) |
+
+Em `/v1/panel/calls`, cada item ganha `hasTranscript` e o filtro `tr=1` traz só chamadas com transcrição.
+
 ## Painel — sessão e acessos (JWT)
 
 | Método | Rota | Permissão | Descrição |

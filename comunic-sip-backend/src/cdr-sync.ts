@@ -11,7 +11,7 @@
 import type { FastifyBaseLogger } from 'fastify';
 import { prisma } from './db.js';
 import { decryptSecret } from './crypto.js';
-import { openapiGet, type PbxCreds } from './yeastar.js';
+import { getToken, openapiGet, type PbxCreds } from './yeastar.js';
 
 const INTERVAL_S = Math.max(30, Number(process.env.CDR_SYNC_INTERVAL_S ?? 120) || 120);
 const BACKFILL_DAYS = Math.max(1, Number(process.env.CDR_BACKFILL_DAYS ?? 30) || 30);
@@ -151,6 +151,105 @@ async function syncRecordings(pbx: { id: string; recCursorId: number | null }, c
   return linked;
 }
 
+// ---------------------------------------------------------------------------
+// Transcrições (IA do PBX). cdr/aidownload v2.0 devolve um ARQUIVO JSON com todos os
+// trechos (legs) do período — de TODOS os clientes do PBX. Guardamos só os trechos de
+// chamadas que já estão em `calls` (empresas cadastradas), casando pelo uid.
+// Confirmado no PBX (01/12/2026, teste-transcricao-crm.mjs, firmware 83.25):
+//   - start_time/end_time em DD/MM/YYYY HH:mm:ss (horário do PBX);
+//   - item: uid, leg_id, time, call_from/to, ai_transcription[{source_number, content,
+//     timestamp(ms), duration}], ai_summary (HTML).
+// A transcrição fica pronta minutos depois da chamada: cada coleta relê as últimas 6 h.
+// ---------------------------------------------------------------------------
+const AI_INTERVAL_MS = Math.max(5, Number(process.env.AI_SYNC_INTERVAL_MIN ?? 10) || 10) * 60_000;
+const AI_LOOKBACK_MS = 6 * 3600_000;
+const AI_ENABLED = (process.env.AI_SYNC_ENABLED ?? 'true').toLowerCase() !== 'false';
+const aiLastRun = new Map<string, number>();
+const TZ_MIN = (() => { const m = PBX_TZ.match(/^([+-])(\d{2}):(\d{2})$/); return m ? (m[1] === '-' ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3])) : -180; })();
+
+/** Instante -> "DD/MM/YYYY HH:mm:ss" no horário do PBX. */
+function pbxTime(d: Date): string {
+  const t = new Date(+d + TZ_MIN * 60_000);
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${p(t.getUTCDate())}/${p(t.getUTCMonth() + 1)}/${t.getUTCFullYear()} ${p(t.getUTCHours())}:${p(t.getUTCMinutes())}:${p(t.getUTCSeconds())}`;
+}
+
+/** Resumo do PBX (HTML) -> texto simples. Nunca exibimos o HTML que vem do PBX. */
+export function htmlToText(html: string): string {
+  return String(html ?? '')
+    .replace(/<li[^>]*>/gi, '• ')
+    .replace(/<\/(p|li|h\d|div)>|<br\s*\/?>/gi, '\n')
+    .replace(/<[^>]*>/g, '')
+    .replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&')
+    .split('\n').map((l) => l.trim()).filter((l, i, a) => l || (i > 0 && a[i - 1]))
+    .join('\n').trim();
+}
+
+async function aiWindow(pbxId: string, creds: PbxCreds, from: Date, to: Date): Promise<number> {
+  const res = await openapiGet(creds, 'v2.0/cdr/aidownload', { start_time: pbxTime(from), end_time: pbxTime(to) });
+  const url = String(res.download_resource_url ?? '');
+  if (!url) return 0;
+  const file = await fetch(`${creds.baseUrl.replace(/\/+$/, '')}/${url.replace(/^\/+/, '')}?access_token=${encodeURIComponent(await getToken(creds))}`, {
+    headers: { 'User-Agent': 'Comunic.SIP-backend/0.1' },
+  });
+  if (!file.ok) throw new Error(`aidownload: HTTP ${file.status} ao baixar o arquivo`);
+  const items = (await file.json().catch(() => [])) as any[];
+  if (!Array.isArray(items)) return 0;
+  const useful = items.filter((it) => it?.uid && it?.leg_id && ((Array.isArray(it.ai_transcription) && it.ai_transcription.length) || String(it.ai_summary ?? '').trim()));
+  if (!useful.length) return 0;
+
+  // Só chamadas que já temos (empresas cadastradas): o arquivo traz todos os clientes do PBX.
+  const calls = await prisma.call.findMany({
+    where: { pbxId, uid: { in: [...new Set(useful.map((it) => String(it.uid)))] } },
+    select: { id: true, uid: true },
+  });
+  const byUid = new Map(calls.map((c) => [c.uid!, c.id]));
+  let saved = 0;
+  for (const it of useful) {
+    const callId = byUid.get(String(it.uid));
+    if (!callId) continue;
+    const segments = (Array.isArray(it.ai_transcription) ? it.ai_transcription : [])
+      .map((s: any) => ({ n: String(s.source_number ?? ''), t: String(s.content ?? '').trim(), at: Number(s.timestamp) || 0, d: Number(s.duration) || 0 }))
+      .filter((s: { t: string }) => s.t)
+      .sort((a: { at: number }, b: { at: number }) => a.at - b.at);
+    const summary = htmlToText(String(it.ai_summary ?? '')) || null;
+    const data = { callId, segments, summary, legTime: parseCdrTime({ time: it.time }) };
+    await prisma.callTranscript.upsert({
+      where: { pbxId_legId: { pbxId, legId: String(it.leg_id) } },
+      update: data,
+      create: { ...data, pbxId, legId: String(it.leg_id) },
+    });
+    saved++;
+  }
+  return saved;
+}
+
+/**
+ * Coleta transcrições a cada AI_SYNC_INTERVAL_MIN (padrão 10 min). Primeira vez: histórico
+ * de CDR_BACKFILL_DAYS, um dia por vez (o arquivo traz todos os clientes do PBX). Depois:
+ * últimas 6 h. Falha aqui não marca erro na coleta de chamadas (só registra no log).
+ */
+async function syncTranscripts(pbx: { id: string; aiSyncedAt: Date | null }, creds: PbxCreds, log: FastifyBaseLogger): Promise<void> {
+  if (!AI_ENABLED || Date.now() - (aiLastRun.get(pbx.id) ?? 0) < AI_INTERVAL_MS) return;
+  aiLastRun.set(pbx.id, Date.now());
+  const now = new Date();
+  try {
+    let saved = 0;
+    if (!pbx.aiSyncedAt) {
+      for (let d = BACKFILL_DAYS; d > 0; d--) {
+        const from = new Date(+now - d * 86_400_000), to = new Date(+now - (d - 1) * 86_400_000);
+        saved += await aiWindow(pbx.id, creds, from, to);
+      }
+    } else {
+      saved = await aiWindow(pbx.id, creds, new Date(Math.min(+pbx.aiSyncedAt, +now - AI_LOOKBACK_MS) - 15 * 60_000), now);
+    }
+    await prisma.pbx.update({ where: { id: pbx.id }, data: { aiSyncedAt: now } });
+    if (saved) log.info({ pbxId: pbx.id, saved }, 'transcrições coletadas');
+  } catch (e: any) {
+    log.warn({ pbxId: pbx.id, err: String(e?.message ?? e).slice(0, 300) }, 'falha na coleta de transcrições');
+  }
+}
+
 export async function syncPbx(pbxId: string, log: FastifyBaseLogger): Promise<number> {
   if (running.has(pbxId)) return 0;
   running.add(pbxId);
@@ -182,6 +281,7 @@ export async function syncPbx(pbxId: string, log: FastifyBaseLogger): Promise<nu
     if (newest) await prisma.pbx.update({ where: { id: pbxId }, data: { cdrCursorAt: new Date(newest) } });
     const recs = await syncRecordings(pbx, creds);
     if (recs) log.info({ pbxId, recs }, 'gravações vinculadas');
+    await syncTranscripts(pbx, creds, log);
     await prisma.pbx.update({ where: { id: pbxId }, data: { cdrSyncedAt: new Date(), cdrSyncError: null } });
     if (inserted) log.info({ pbxId, inserted }, 'CDR sincronizado');
   } catch (e: any) {

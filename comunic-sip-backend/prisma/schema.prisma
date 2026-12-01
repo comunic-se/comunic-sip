@@ -27,6 +27,8 @@ model Pbx {
   cdrCursorAt     DateTime?   @map("cdr_cursor_at")
   // Maior ID de gravação já lido (recording/list é ordenado por id)
   recCursorId     Int?        @map("rec_cursor_id")
+  // Última coleta de transcrições (cdr/aidownload). Nulo = ainda não fez o histórico inicial.
+  aiSyncedAt      DateTime?   @map("ai_synced_at")
   companies       Company[]
   queues          QueueLink[]
 
@@ -112,36 +114,37 @@ model DidRoute {
 }
 
 model Call {
-  id              String    @id @default(uuid())
-  pbxId           String?   @map("pbx_id")
-  companyId       String?   @map("company_id")
+  id              String           @id @default(uuid())
+  pbxId           String?          @map("pbx_id")
+  companyId       String?          @map("company_id")
   uid             String?
-  callId          String?   @map("call_id")
-  startedAt       DateTime? @map("started_at")
+  callId          String?          @map("call_id")
+  startedAt       DateTime?        @map("started_at")
   direction       String?
   status          String?
-  fromNumber      String?   @map("from_number")
-  fromName        String?   @map("from_name")
-  toNumber        String?   @map("to_number")
-  toName          String?   @map("to_name")
+  fromNumber      String?          @map("from_number")
+  fromName        String?          @map("from_name")
+  toNumber        String?          @map("to_number")
+  toName          String?          @map("to_name")
   // Ramal "dono" da chamada (quem fez na saída, quem recebeu na entrada) e o atendente vinculado na hora
-  extensionNumber String?   @map("extension_number")
-  helenaUserId    String?   @map("helena_user_id")
+  extensionNumber String?          @map("extension_number")
+  helenaUserId    String?          @map("helena_user_id")
   // Chamada interna: o outro ramal e o outro atendente (para os dois verem no próprio histórico)
-  otherExtension  String?   @map("other_extension")
-  otherUserId     String?   @map("other_user_id")
-  ringDuration    Int?      @map("ring_duration")
-  departmentIds   String[]  @map("department_ids")
-  contactId       String?   @map("contact_id")
-  callDuration    Int?      @map("call_duration")
-  talkDuration    Int?      @map("talk_duration")
-  recordingFile   String?   @map("recording_file")
+  otherExtension  String?          @map("other_extension")
+  otherUserId     String?          @map("other_user_id")
+  ringDuration    Int?             @map("ring_duration")
+  departmentIds   String[]         @map("department_ids")
+  contactId       String?          @map("contact_id")
+  callDuration    Int?             @map("call_duration")
+  talkDuration    Int?             @map("talk_duration")
+  recordingFile   String?          @map("recording_file")
   // Gravação no PBX (recording/list). O áudio NÃO é guardado aqui: é buscado sob demanda.
-  recordingId     Int?      @map("recording_id")
-  recordingSize   Int?      @map("recording_size")
+  recordingId     Int?             @map("recording_id")
+  recordingSize   Int?             @map("recording_size")
   trunk           String?
   did             String?
   raw             Json?
+  transcripts     CallTranscript[]
 
   @@unique([pbxId, uid])
   @@index([companyId, startedAt])
@@ -149,6 +152,26 @@ model Call {
   @@index([otherUserId])
   @@index([companyId, recordingId])
   @@map("calls")
+}
+
+// Transcrição e resumo por IA do PBX (cdr/aidownload v2.0), um registro por trecho
+// (leg) da chamada. Só de chamadas já gravadas em `calls` (empresas cadastradas).
+model CallTranscript {
+  id        String    @id @default(uuid())
+  callId    String    @map("call_id")
+  call      Call      @relation(fields: [callId], references: [id], onDelete: Cascade)
+  pbxId     String    @map("pbx_id")
+  legId     String    @map("leg_id")
+  legTime   DateTime? @map("leg_time")
+  // [{ n: número de quem falou, t: texto, at: ms (epoch) em que começou, d: duração s }]
+  segments  Json
+  // Resumo da IA convertido para texto simples (o PBX manda HTML; nunca exibimos HTML dele)
+  summary   String?
+  updatedAt DateTime  @updatedAt @map("updated_at")
+
+  @@unique([pbxId, legId])
+  @@index([callId])
+  @@map("call_transcript")
 }
 
 model ContactCache {
