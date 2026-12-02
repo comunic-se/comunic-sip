@@ -6,11 +6,9 @@
 //   Helena "Administrador"       -> COMPANY_VIEWER (só visualiza a empresa)
 //   Helena "Atendente"/"Restrito"-> AGENT          (só o próprio)
 //
-// Ajustes (tabela access_rule), o MAIS ESPECÍFICO VENCE:
-//   usuário  >  grupo (setor do Comunic Chat)  >  função (perfil do Comunic Chat)  >  papel
-// - Grupo: se a pessoa está em vários setores e algum libera, vale liberado.
-// - Regras de grupo/função não alcançam COMPANY_ADMIN (só o master ajusta um admin, e
-//   individualmente). MASTER (SUPER_ADMIN, e PARTNER_ADMIN no seu parceiro) nunca é restringido.
+// Ajustes (tabela access_rule): SÓ POR USUÁRIO, que vence o padrão do papel.
+//   (Regras por grupo e por função existiram até 03/12/2026; as gravadas ficam no banco
+//   mas são ignoradas.) MASTER (SUPER_ADMIN, e PARTNER_ADMIN no seu parceiro) nunca é restringido.
 // - O próprio usuário sempre vê os PRÓPRIOS dados (escopo 'self' não é negado).
 //
 // Visibilidade (tabela user_visibility): grupos cujos dados a pessoa enxerga. Sem registro,
@@ -119,30 +117,19 @@ export function decide(
   const userRule = mine.find((r) => r.subjectType === 'user' && r.subjectId === who.userId);
   let allowed: boolean | null = null;
   let source: RuleSource = 'role';
+  // Só ajuste individual (por usuário). Regras por grupo/função foram desativadas
+  // (03/12/2026): as antigas continuam no banco, mas não valem mais.
   if (userRule) { allowed = userRule.allowed; source = 'user'; }
-  else if (role !== 'COMPANY_ADMIN') {
-    const groupRules = mine.filter((r) => r.subjectType === 'group' && who.deptIds.includes(r.subjectId));
-    const profRule = mine.find((r) => r.subjectType === 'profile' && r.subjectId === profileKey(who.profile));
-    if (groupRules.length) { allowed = groupRules.some((r) => r.allowed); source = 'group'; }
-    else if (profRule) { allowed = profRule.allowed; source = 'profile'; }
-  }
   if (allowed === null) return { scope: byRole, source: 'role', ruleOn: null };
   if (allowed) return { scope: !byRole || RANK.company > RANK[byRole] ? 'company' : byRole, source, ruleOn: true };
   // Negado: perde o nível empresa; mantém só os próprios dados ('self') ou do setor, se o papel der.
   return { scope: byRole === 'self' || byRole === 'department' ? byRole : null, source, ruleOn: false };
 }
 
-/** Regras da empresa que podem afetar esta pessoa (ela, os setores dela, o perfil dela). */
+/** Ajustes individuais desta pessoa (só por usuário: grupo/função não valem mais). */
 async function rulesFor(user: Caller): Promise<RuleRow[]> {
   return prisma.accessRule.findMany({
-    where: {
-      companyId: user.companyId,
-      OR: [
-        { subjectType: 'user', subjectId: user.userId },
-        { subjectType: 'group', subjectId: { in: user.deptIds ?? [] } },
-        { subjectType: 'profile', subjectId: profileKey(user.profile) },
-      ],
-    },
+    where: { companyId: user.companyId, subjectType: 'user', subjectId: user.userId },
     select: { subjectType: true, subjectId: true, permission: true, allowed: true },
   });
 }

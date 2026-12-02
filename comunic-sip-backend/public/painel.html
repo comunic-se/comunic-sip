@@ -249,10 +249,9 @@
           <span><b>Sessão de emergência</b> · SUPER_ADMIN · expira em 1 h</span>
           <a class="link" id="emg-out">Sair</a>
         </div>
-        <!-- RAMAIS (ramal + acessos por usuário, grupo e função) -->
+        <!-- RAMAIS (ramal + acessos por usuário) -->
         <section class="view" data-view="ramais">
-          <div class="page-head"><div><h1 class="page-title">Ramais</h1><div class="page-sub" id="ram-sub">Ramal e acessos de cada pessoa</div></div>
-            <div class="tabs" id="ram-tabs" hidden><button class="tab active" data-tab="users">Usuários</button><button class="tab" data-tab="groups">Grupos</button><button class="tab" data-tab="profiles">Funções</button></div></div>
+          <div class="page-head"><div><h1 class="page-title">Ramais</h1><div class="page-sub" id="ram-sub">Ramal e acessos de cada pessoa</div></div></div>
           <div id="ram-pane-users">
             <div class="toolbar filters">
               <div class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"/></svg><input id="ram-search" placeholder="Buscar usuário…" autocomplete="off" /></div>
@@ -266,14 +265,6 @@
               <table><thead><tr><th>Nome</th><th>Grupos</th><th>Função</th><th>Ramal</th><th>Status</th><th style="text-align:right" id="ram-actions-th">Ações</th></tr></thead>
               <tbody id="ram-rows"><tr><td colspan="6" class="muted" style="padding:20px;text-align:center">Carregando…</td></tr></tbody></table>
             </div>
-          </div>
-          <div id="ram-pane-groups" hidden>
-            <div class="note-box" style="margin-bottom:12px">Regra para todas as pessoas do grupo (setor do Comunic Chat). Vence a regra da função e perde para o ajuste individual. Quem está em vários grupos fica com a liberação se algum grupo liberar. Não vale para administradores.</div>
-            <div class="card" style="overflow-x:auto"><table><thead id="grp-head"></thead><tbody id="grp-rows"></tbody></table></div>
-          </div>
-          <div id="ram-pane-profiles" hidden>
-            <div class="note-box" style="margin-bottom:12px">Regra para todas as pessoas com a mesma função (perfil do Comunic Chat). É o nível mais geral: grupo e ajuste individual vencem. Não vale para administradores.</div>
-            <div class="card" style="overflow-x:auto"><table><thead id="prf-head"></thead><tbody id="prf-rows"></tbody></table></div>
           </div>
           <div class="appmsg err" id="ram-msg"></div>
         </section>
@@ -413,7 +404,7 @@
             <div id="du-ext-wrap"></div>
             <div id="du-acc-wrap" hidden>
               <div class="m-sec" style="margin-top:8px">Acessos</div>
-              <div class="hint" style="margin-top:0">"Herda" segue o grupo, a função ou o papel (o mais específico vence). Ligado/Desligado vale só para esta pessoa.</div>
+              <div class="hint" style="margin-top:0">"Herda" segue o padrão do papel da pessoa. Ligado/Desligado vale só para esta pessoa.</div>
               <div class="acc-list" id="du-acc"></div>
               <div class="m-sec" style="margin-top:8px">Grupos visíveis</div>
               <div class="hint" style="margin-top:0">De quais grupos esta pessoa vê chamadas, gravações e dashboard. A pessoa sempre vê as próprias chamadas.</div>
@@ -706,28 +697,19 @@ async function loadAgentFilters(){
   }
 }
 
-/* ---------- Ramais: Usuários | Grupos | Funções ---------- */
+/* ---------- Ramais: acessos só por usuário ---------- */
 const PERM_LABEL={view_extensions:'Ver ramais',manage_extensions:'Alterar ramais',view_queues:'Ver filas',manage_queues:'Alterar filas',send_to_crm:'Enviar ao CRM',view_dashboard:'Ver dashboard',view_cdr:'Ver chamadas',export_cdr:'Exportar chamadas',play_recording:'Ouvir gravações',download_recording:'Baixar gravações',manage_access:'Conceder acessos'};
 const PROFILE_PT={SUPERADMIN:'Super Administrador',SUPERADMINISTRADOR:'Super Administrador',OWNER:'Proprietário',ADMIN:'Administrador',ADMINISTRADOR:'Administrador',AGENT:'Atendente',ATENDENTE:'Atendente',RESTRICTEDAGENT:'Atendente restrito'};
 const profilePt=(p)=>PROFILE_PT[String(p||'').toUpperCase().replace(/[^A-Z]/g,'')]||p||'';
 const SRC_LABEL={master:'master',role:'padrão do papel',profile:'regra da função',group:'regra do grupo',user:'ajuste individual'};
 let RAM_TAB='users', RAM_USERS=[], RAM_RANGES=[], ACC=null, DU_USER=null;
-document.querySelectorAll('#ram-tabs .tab').forEach(t=>t.onclick=()=>setRamTab(t.dataset.tab));
 let ramSearchTimer;
 $('#ram-search').addEventListener('input',()=>{clearTimeout(ramSearchTimer);ramSearchTimer=setTimeout(renderRamUsers,200);});
 ['#ram-group','#ram-profile','#ram-status'].forEach(id=>$(id).addEventListener('change',renderRamUsers));
 
-function setRamTab(tab){
-  if(!can('manage_access')) tab='users';
-  RAM_TAB=tab;
-  document.querySelectorAll('#ram-tabs .tab').forEach(t=>t.classList.toggle('active',t.dataset.tab===tab));
-  $('#ram-pane-users').hidden=tab!=='users'; $('#ram-pane-groups').hidden=tab!=='groups'; $('#ram-pane-profiles').hidden=tab!=='profiles';
-  if(tab==='groups') renderRules('group'); if(tab==='profiles') renderRules('profile');
-}
 async function loadAccess(){ ACC=can('manage_access')?await api('/v1/panel/access'):null; }
 async function loadRamais(){
   $('#ram-msg').textContent='';
-  $('#ram-tabs').hidden=!can('manage_access');
   $('#ram-actions-th').hidden=!(can('manage_extensions')||can('manage_access'));
   $('#ram-rows').innerHTML='<tr><td colspan="6" class="muted" style="padding:20px;text-align:center">Carregando…</td></tr>';
   try{
@@ -736,7 +718,7 @@ async function loadRamais(){
     $('#ram-ranges').textContent=ranges.length?('Faixa: '+ranges.map(r=>r.from+'–'+r.to).join(', ')):'Sem faixa definida';
     const pv=$('#ram-profile').value; const profs=[...new Set(users.map(u=>u.profile||'').filter(Boolean))].sort();
     $('#ram-profile').innerHTML='<option value="">Todas as funções</option>'+profs.map(p=>'<option value="'+esc(p)+'">'+esc(profilePt(p))+'</option>').join(''); $('#ram-profile').value=pv;
-    renderRamUsers(); setRamTab(RAM_TAB);
+    renderRamUsers();
   }catch(e){$('#ram-rows').innerHTML='';$('#ram-msg').textContent=e.message;}
 }
 function renderRamUsers(){
@@ -834,29 +816,9 @@ async function saveRule(type,id,perm,value,sel){
   try{
     await api('/v1/panel/access/rule',{method:'PUT',body:JSON.stringify({subjectType:type,subjectId:id,permission:perm,value})});
     await loadAccess(); renderRamUsers();
-    if(type==='user') renderUserDlg(); else renderRules(type);
-  }catch(e){ if(sel) sel.disabled=false; (type==='user'?$('#du-msg'):$('#ram-msg')).textContent=e.message; if(type==='user') renderUserDlg(); else renderRules(type); }
+    renderUserDlg();
+  }catch(e){ if(sel) sel.disabled=false; $('#du-msg').textContent=e.message; renderUserDlg(); }
 }
-/* Abas Grupos e Funções: uma linha por grupo/função, uma coluna por permissão. */
-function renderRules(type){
-  if(!ACC) return;
-  const head=type==='group'?$('#grp-head'):$('#prf-head'), body=type==='group'?$('#grp-rows'):$('#prf-rows');
-  head.innerHTML='<tr><th>'+(type==='group'?'Grupo':'Função')+'</th>'+ACC.grantable.map(g=>'<th class="perm" title="'+esc(g.label)+'">'+esc(PERM_LABEL[g.permission]||g.permission)+'</th>').join('')+'</tr>';
-  const items=type==='group'?ACC.groups:ACC.profiles;
-  if(!items.length){body.innerHTML='<tr><td colspan="'+(1+ACC.grantable.length)+'" class="muted" style="padding:20px;text-align:center">'+(type==='group'?'Nenhum grupo no Comunic Chat.':'Nenhuma função.')+'</td></tr>';return;}
-  body.innerHTML='';
-  for(const it of items){
-    const id=type==='group'?it.id:it.key, rules=(ACC.rules[type]||{})[id]||{};
-    const tr=document.createElement('tr');
-    const adminNote=type==='profile'&&it.admin?'Regras por função não valem para administradores':null;
-    tr.innerHTML='<td><div class="u-name">'+esc(it.name||it.label)+'</div><div class="u-sub">'+it.members+' pessoa'+(it.members===1?'':'s')+(adminNote?' · não se aplica (admin)':'')+'</div></td>'+
-      ACC.grantable.map(g=>{const val=g.permission in rules?rules[g.permission]:null;
-        return '<td class="perm" data-perm="'+g.permission+'">'+triSelect(val,'Herda',adminNote||(g.masterOnly?'Só o master concede esta permissão':null))+'</td>';}).join('');
-    tr.querySelectorAll('td[data-perm]').forEach(td=>{const sel=td.querySelector('select');sel.onchange=()=>saveRule(type,id,td.dataset.perm,triValue(sel.value),sel);});
-    body.appendChild(tr);
-  }
-}
-
 /* Status do ramal: Conectado (extensão registrada) · Desconectado · Desvinculado (sem ramal) */
 function statusHtml(u){
   if(!u.extension) return '<span class="status unlinked"><span class="dot"></span>Desvinculado</span>';

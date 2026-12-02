@@ -218,7 +218,8 @@ export async function registerAccessRoutes(app: FastifyInstance): Promise<void> 
     if (!ctx) return reply.code(403).send({ error: 'fora do seu escopo' });
     const perm = b.permission as Permission;
     if (!perm || !GRANTABLE.includes(perm)) return reply.code(400).send({ error: 'permissão inválida' });
-    if (!['user', 'group', 'profile'].includes(b.subjectType ?? '')) return reply.code(400).send({ error: 'subjectType inválido' });
+    // Acessos só por usuário: regras por grupo/função foram desativadas.
+    if (b.subjectType !== 'user') return reply.code(400).send({ error: 'acessos agora são ajustados só por usuário' });
     if (!b.subjectId) return reply.code(400).send({ error: 'informe subjectId' });
     if (b.value !== null && typeof b.value !== 'boolean') return reply.code(400).send({ error: 'value deve ser true, false ou null' });
     const subjectType = b.subjectType as 'user' | 'group' | 'profile';

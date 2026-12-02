@@ -68,17 +68,13 @@ Escopos: `all` > `partner` > `company` > `department` > `self`. "—" = sem aces
 
 Fonte de verdade: `MATRIX` em `src/rbac.ts`.
 
-## Granulação: usuário, grupo e função (tela Ramais)
-Fica na tela **Ramais**, em abas: **Usuários** (ramal + acessos + grupos visíveis de cada pessoa, no botão "Configurar"), **Grupos** e **Funções**. Grupos = setores do Comunic Chat; funções = perfis do Comunic Chat (Atendente, Atendente restrito, Administrador…). Tudo vem do Comunic Chat; nada é cadastrado à mão.
+## Acessos por usuário (tela Ramais)
+Fica na tela **Ramais**, no botão **Configurar** de cada pessoa: ramal, acessos e grupos visíveis. Os acessos são ajustados **só por usuário**: cada permissão fica em "Herda" (padrão do papel), Ligado ou Desligado.
 
-Cada permissão pode ser **Ligada**, **Desligada** ou **Herda**. Vale a regra **mais específica** (tabela `access_rule`):
+`usuário  >  papel`
 
-`usuário  >  grupo  >  função  >  papel`
-
-- Ex.: Suporte pode baixar gravações (regra do grupo), mas o João (do Suporte) teve isso desligado (regra individual) → João não baixa.
-- Pessoa em **vários grupos**: se algum grupo libera, fica liberado.
-- Regras de grupo e de função **não alcançam administradores da empresa** (só o master muda um admin, e individualmente). A aba Funções mostra a função de administrador travada.
-- Na pessoa, "Herda: ligado (regra do grupo)" mostra o que vale sem o ajuste individual.
+- As abas **Grupos** e **Funções** (regras por setor e por perfil do Comunic Chat) foram retiradas em 03/12/2026. As regras gravadas antes continuam na tabela `access_rule`, mas o backend as ignora, e a rota de acessos aceita só `subjectType: "user"`.
+- Administradores da empresa só são ajustados pelo master.
 
 **Grupos visíveis** (tabela `user_visibility`): de quais grupos a pessoa vê chamadas, gravações e dashboard. Padrão = os grupos dela no Comunic Chat (setor) ou a empresa toda (quem tem escopo empresa). Ajustado, substitui o padrão (ex.: supervisora do Comercial vê Comercial + Financeiro). As próprias chamadas aparecem sempre.
 
@@ -100,7 +96,7 @@ Mudança de perfil ou de setor no Comunic Chat vale no próximo login da pessoa 
 | Módulo | Permissão | Estado |
 |---|---|---|
 | Ramais (ver: `view_extensions`; vincular/desvincular: `manage_extensions`) | `view_extensions` / `manage_extensions` | **pronto** — sem `manage_extensions` a tela fica "Somente visualização" |
-| Acessos (por usuário, grupo e função + grupos visíveis) — dentro de Ramais | `manage_access` | **pronto** — abas Grupos/Funções e o "Configurar" de cada pessoa só para quem concede acessos |
+| Acessos (por usuário + grupos visíveis) — dentro de Ramais | `manage_access` | **pronto** — o "Configurar" de cada pessoa só para quem concede acessos |
 | Filas (criar, editar, excluir, importar do PBX) | `view_queues` / `manage_queues` | **pronto (configuração, ao vivo e relatórios)** — sem `manage_queues` a tela fica "Somente visualização" |
 | Dashboard (indicadores, por dia/hora, por atendente) | `view_dashboard` | **pronto** — períodos Hoje / 7 / 30 dias; filtros por grupo e atendente |
 | Chamadas com gravações (filtros por período, tipo, status, grupo, atendente e "só com gravação"; ouvir; baixar uma; marcar várias e baixar em ZIP; exportar CSV) | `view_cdr` / `play_recording` / `download_recording` / `export_cdr` | **pronto** — a antiga tela Gravações foi absorvida |

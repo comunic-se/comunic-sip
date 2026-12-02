@@ -4,6 +4,9 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
 ## [Não lançado]
 
+### Alterado
+- **Painel: acessos só por usuário.** Saíram as abas **Grupos** e **Funções** da tela Ramais; os acessos são ajustados no "Configurar" de cada pessoa (Herda = padrão do papel, Ligado, Desligado). Regras antigas por grupo/função ficam no banco mas deixam de valer; `PUT /v1/panel/access/rule` aceita só `subjectType: "user"`. Grupos visíveis e filtros por grupo continuam.
+
 ### Corrigido
 - **Extensão: número com espaço, traço ou parênteses não completava** (0.2.9). Discar "(21) 96659-4000" pelo teclado (ou pelo histórico, contatos e transferência) mandava o texto como veio e o PBX recusava. Agora toda saída limpa o número: telefone brasileiro vira DDD + número (sem 55, como no click-to-call); ramal, *código e 0800 ficam só com dígitos, * e #.
 
