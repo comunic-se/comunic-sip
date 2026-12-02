@@ -149,6 +149,21 @@
   .act svg{width:14px;height:14px}
   .rec-btn{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:999px;border:1px solid var(--border);background:#fff;color:var(--blue);cursor:pointer;margin-left:8px;vertical-align:middle}
   .rec-btn:hover{border-color:var(--blue);background:var(--blue-softer)} .rec-btn svg{width:13px;height:13px}
+  /* DISPARADOR */
+  .dz-bar{height:8px;border-radius:999px;background:var(--line);overflow:hidden;display:flex}
+  .dz-bar i{display:block;height:100%} .dz-bar .a{background:var(--green-bright)} .dz-bar .n{background:var(--amber)} .dz-bar .e{background:var(--red)}
+  .dz-text{height:140px;resize:vertical;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;line-height:1.5}
+  .dz-live{display:flex;align-items:center;gap:14px;background:#fff;border:1px solid var(--border);border-radius:12px;padding:14px 16px;margin-bottom:16px;box-shadow:var(--shadow)}
+  .dz-live .ph{font-weight:700;color:var(--ink);font-size:14px} .dz-live .msg{font-size:13px;color:var(--muted);margin-top:2px}
+  .dz-live .cur{margin-left:auto;text-align:right}
+  .dz-pulse{width:12px;height:12px;border-radius:999px;background:var(--faint);flex:0 0 auto}
+  .dz-pulse.on{background:var(--green-bright);box-shadow:0 0 0 4px var(--green-soft)} .dz-pulse.wait{background:var(--amber);box-shadow:0 0 0 4px var(--amber-soft)} .dz-pulse.err{background:var(--red);box-shadow:0 0 0 4px var(--red-soft)}
+  .grid-dz{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:16px;align-items:start}
+  .dz-log #dz-log{padding:8px 14px 14px;display:grid;gap:8px;max-height:520px;overflow-y:auto}
+  .dz-log .ln{font-size:12.5px;line-height:1.4} .dz-log .ln .t{color:var(--faint);font-variant-numeric:tabular-nums;margin-right:6px}
+  .dz-log .ln.ok{color:#15803d} .dz-log .ln.warn{color:#b45309} .dz-log .ln.error{color:var(--red)}
+  .badge.err{background:var(--red-soft);color:var(--red)} .badge.run{background:var(--blue-soft);color:var(--blue-dark)}
+  @media (max-width:1100px){.grid-dz{grid-template-columns:1fr}}
   /* hidden sempre vence (display:flex anularia o atributo) */
   [hidden]{display:none!important}
   .role-tag{display:inline-block;border-radius:999px;padding:2px 9px;font-size:11.5px;font-weight:600;background:var(--line);color:var(--muted)}
@@ -241,6 +256,7 @@
           <button class="nav-item" data-view="filas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8.25 6.75h12M8.25 12h12m-12 5.25h12M3.75 6.75h.007v.008H3.75V6.75zm.375 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zM3.75 12h.007v.008H3.75V12zm.375 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm-.375 5.25h.007v.008H3.75v-.008zm.375 0a.375.375 0 11-.75 0 .375.375 0 01.75 0z"/></svg>Filas</button>
           <button class="nav-item" data-view="dashboard"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 013 19.875v-6.75zM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V8.625zM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 01-1.125-1.125V4.125z"/></svg>Dashboard</button>
           <button class="nav-item" data-view="chamadas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6v6h4.5M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>Chamadas</button>
+          <button class="nav-item" data-view="disparador"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10.34 15.84c-.688-.06-1.386-.09-2.09-.09H7.5a4.5 4.5 0 110-9h.75c.704 0 1.402-.03 2.09-.09m0 9.18c.253.962.584 1.892.985 2.783.247.55.06 1.21-.463 1.511l-.657.38c-.551.318-1.26.117-1.527-.461a20.845 20.845 0 01-1.44-4.282m3.102.069a18.03 18.03 0 01-.59-4.59c0-1.586.205-3.124.59-4.59m0 9.18a23.848 23.848 0 018.835 2.535M10.34 6.66a23.847 23.847 0 008.835-2.535m0 0A23.74 23.74 0 0018.795 3m.38 1.125a23.91 23.91 0 011.014 5.395m-1.014 8.855c-.118.38-.245.754-.38 1.125m.38-1.125a23.91 23.91 0 001.014-5.395m0-3.46c.495.413.811 1.035.811 1.73 0 .695-.316 1.317-.811 1.73m0-3.46a24.347 24.347 0 010 3.46"/></svg>Disparador</button>
           <button class="nav-item" data-view="empresas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3.75 21h16.5M4.5 3h15M5.25 3v18m13.5-18v18M9 6.75h1.5m-1.5 3h1.5m-1.5 3h1.5m3-6H15m-1.5 3H15m-1.5 3H15M9 21v-3.375c0-.621.504-1.125 1.125-1.125h3.75c.621 0 1.125.504 1.125 1.125V21"/></svg>Empresas</button>
         </nav>
         <button class="nav-item nav-out" id="nav-out" title="Sair do painel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M15.75 9V5.25A2.25 2.25 0 0013.5 3h-6a2.25 2.25 0 00-2.25 2.25v13.5A2.25 2.25 0 007.5 21h6a2.25 2.25 0 002.25-2.25V15M12 9l-3 3m0 0l3 3m-3-3h12.75"/></svg>Sair</button>
@@ -370,6 +386,41 @@
           <button class="act" id="pl-dl" hidden>Baixar</button>
           <button class="m-close" id="pl-close" title="Fechar">×</button>
         </div>
+
+        <!-- DISPARADOR (campanhas de ligações automáticas) -->
+        <section class="view" data-view="disparador" hidden>
+          <div id="dz-list-pane">
+            <div class="page-head"><div><h1 class="page-title">Disparador</h1><div class="page-sub">Ligações automáticas a partir de uma lista. Quem atende vai para o ramal e ganha um card no CRM.</div></div>
+              <div class="row-actions">
+                <div class="tabs" id="dz-scope" hidden><button class="tab active" data-s="all">Todas</button><button class="tab" data-s="mine">Minhas</button></div>
+                <button class="btn" id="dz-new" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 4.5v15m7.5-7.5h-15"/></svg>Nova campanha</button>
+              </div></div>
+            <div class="card">
+              <table><thead><tr><th>Campanha</th><th>Atendente</th><th>Situação</th><th style="width:22%">Progresso</th><th class="num">Atenderam</th><th class="num">Não atenderam</th><th>Card no CRM</th></tr></thead>
+              <tbody id="dz-rows"></tbody></table>
+            </div>
+          </div>
+          <div id="dz-detail-pane" hidden>
+            <div class="page-head"><div><a class="link" id="dz-back">‹ Campanhas</a><h1 class="page-title" id="dz-title">—</h1><div class="page-sub" id="dz-sub"></div></div>
+              <div class="row-actions" id="dz-actions"></div></div>
+            <div class="dz-live" id="dz-live"></div>
+            <div class="kpis" id="dz-kpis"></div>
+            <div class="toolbar filters">
+              <div class="tabs" id="dz-filter"><button class="tab active" data-f="">Todos</button><button class="tab" data-f="PENDING">Na fila</button><button class="tab" data-f="ANSWERED">Atenderam</button><button class="tab" data-f="UNANSWERED">Não atenderam</button></div>
+              <div class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"/></svg><input id="dz-q" placeholder="Número ou nome…" autocomplete="off" /></div>
+            </div>
+            <div class="grid-dz">
+              <div class="card">
+                <table><thead><tr><th>Número</th><th>Nome</th><th>Situação</th><th class="num">Tentativas</th><th>Última tentativa</th><th class="num">Conversa</th><th>Card</th><th></th></tr></thead>
+                <tbody id="dz-trows"></tbody></table>
+                <div class="pager" style="padding:0 14px 12px"><span class="muted" id="dz-tcount"></span><div class="spacer"></div><button class="act" id="dz-prev">Anterior</button><button class="act" id="dz-next">Próxima</button></div>
+              </div>
+              <div class="card dz-log"><div class="chart-title" style="padding:14px 14px 0">Acontecendo agora</div><div id="dz-log"></div></div>
+            </div>
+          </div>
+          <div class="appmsg err" id="dz-msg"></div>
+          <div class="muted" style="font-size:12px;margin-top:10px">Um número por vez, no ramal do atendente, e só com a extensão conectada. Pausar nunca corta uma conversa. Caixa postal da operadora conta como "atendeu" (o PBX não diferencia).</div>
+        </section>
 
         <!-- EMPRESAS -->
         <section class="view" data-view="empresas" hidden>
@@ -575,6 +626,52 @@
           </div>
           <div class="m-foot"><button class="btn ghost" data-close>Cancelar</button><button class="btn" id="dp-save">Salvar</button></div>
         </dialog>
+        <!-- Disparador: nova campanha / editar -->
+        <dialog class="modal wide" id="dlg-dz">
+          <div class="m-head"><div class="m-title" id="dzc-title">Nova campanha</div><button class="m-close" data-close>×</button></div>
+          <div class="m-body">
+            <div><label class="lbl" for="dzc-name">Nome da campanha *</label><input class="field" id="dzc-name" maxlength="80" autocomplete="off" placeholder="ex.: Retorno de orçamentos — dezembro"></div>
+            <div id="dzc-owner-wrap" hidden><label class="lbl" for="dzc-owner">Atendente (recebe as ligações no ramal) *</label><select class="field" id="dzc-owner"></select></div>
+            <div id="dzc-list-wrap">
+              <label class="lbl" for="dzc-text">Números</label>
+              <textarea class="field dz-text" id="dzc-text" placeholder="Cole do Excel (com ou sem a coluna de nome) ou um número por linha"></textarea>
+              <div class="hint">Aceita colunas do Excel, CSV com ; ou , e número sozinho. Repetidos e linhas sem telefone são ignorados. Ou <a class="link" id="dzc-file-btn">escolha um arquivo CSV</a>.<input type="file" id="dzc-file" accept=".csv,.txt,text/csv,text/plain" hidden></div>
+            </div>
+            <div class="m-sec">Discagem</div>
+            <div class="row2">
+              <div><label class="lbl" for="dzc-ring">Tempo de toque no cliente (s)</label><input class="field" id="dzc-ring" type="number" min="10" max="120" value="30"></div>
+              <div><label class="lbl" for="dzc-int">Intervalo entre ligações (s)</label><input class="field" id="dzc-int" type="number" min="0" max="600" value="3"></div>
+            </div>
+            <div class="row2">
+              <div><label class="lbl" for="dzc-hs">Ligar a partir de</label><input class="field" id="dzc-hs" type="time" value="08:00"></div>
+              <div><label class="lbl" for="dzc-he">Até</label><input class="field" id="dzc-he" type="time" value="18:00"></div>
+            </div>
+            <div><label class="lbl" for="dzc-prefix">Prefixo de discagem (se a rota de saída exigir)</label><input class="field" id="dzc-prefix" maxlength="6" placeholder="vazio = sem prefixo" style="max-width:200px"></div>
+            <div class="m-sec">Card no CRM para quem atendeu</div>
+            <div class="row2">
+              <div><label class="lbl" for="dzc-panel">Painel</label><select class="field" id="dzc-panel"></select></div>
+              <div><label class="lbl" for="dzc-step">Etapa</label><select class="field" id="dzc-step"></select></div>
+            </div>
+            <div class="crm-what" id="dzc-crm-what">
+              <label id="dzc-tr-wrap"><input type="checkbox" class="chk" id="dzc-tr" checked> Anotar no card o resumo e a transcrição da IA (quando ficarem prontos)</label>
+              <label id="dzc-au-wrap"><input type="checkbox" class="chk" id="dzc-au"> Anexar o áudio da ligação no card</label>
+            </div>
+            <div class="hint" id="dzc-crm-hint">O card leva o contato (criado com o nome da lista, se o número ainda não for contato). Dados da ligação e link "Abrir no painel" entram no card quando ela aparece no histórico do PBX.</div>
+            <div class="err" id="dzc-msg"></div>
+          </div>
+          <div class="m-foot"><button class="btn ghost" data-close>Cancelar</button><button class="btn" id="dzc-save">Criar campanha</button></div>
+        </dialog>
+
+        <!-- Disparador: adicionar números -->
+        <dialog class="modal" id="dlg-dz-add">
+          <div class="m-head"><div class="m-title">Adicionar números</div><button class="m-close" data-close>×</button></div>
+          <div class="m-body">
+            <textarea class="field dz-text" id="dza-text" placeholder="Cole do Excel (com ou sem a coluna de nome) ou um número por linha"></textarea>
+            <div class="hint">Números que já estão na campanha são ignorados. Ou <a class="link" id="dza-file-btn">escolha um arquivo CSV</a>.<input type="file" id="dza-file" accept=".csv,.txt,text/csv,text/plain" hidden></div>
+            <div class="err" id="dza-msg"></div>
+          </div>
+          <div class="m-foot"><button class="btn ghost" data-close>Cancelar</button><button class="btn" id="dza-save">Adicionar</button></div>
+        </dialog>
       </main>
     </div>
   </div>
@@ -614,7 +711,8 @@ async function showApp(sess){
   ME_DEPTS=(me&&me.deptIds)||[]; GROUPS_OK=false; AGENTS=null; CH_SEL.clear();
   // Menu: só o que a pessoa pode ver
   const show={ramais:'view_extensions',filas:'view_queues',dashboard:'view_dashboard',chamadas:'view_cdr',empresas:'provision_company'};
-  document.querySelectorAll('#nav .nav-item').forEach(it=>{it.style.display=can(show[it.dataset.view])?'':'none';});
+  const ok=(v)=>v==='disparador'?(can('run_dialer')||can('view_dialer')||can('manage_dialer')):can(show[v]);
+  document.querySelectorAll('#nav .nav-item').forEach(it=>{it.style.display=ok(it.dataset.view)?'':'none';});
   $('#login').style.display='none'; $('#app').hidden=false;
   const first=[...document.querySelectorAll('#nav .nav-item')].find(it=>it.style.display!=='none');
   if(/^#chamada=/.test(location.hash)) openCallFromHash(); else switchView(first?first.dataset.view:'ramais');
@@ -678,6 +776,7 @@ function switchView(name){
   if(name==='empresas') loadEmpresas();
   if(name==='dashboard') loadDashboard();
   if(name==='chamadas') loadChamadas();
+  if(name==='disparador') loadDisparador(); else dzStopPoll();
 }
 document.querySelectorAll('#nav .nav-item').forEach(it=>it.addEventListener('click',()=>switchView(it.dataset.view)));
 
@@ -705,7 +804,7 @@ async function loadAgentFilters(){
 }
 
 /* ---------- Ramais: acessos só por usuário ---------- */
-const PERM_LABEL={view_extensions:'Ver ramais',manage_extensions:'Alterar ramais',view_queues:'Ver filas',manage_queues:'Alterar filas',send_to_crm:'Enviar ao CRM',view_dashboard:'Ver dashboard',view_cdr:'Ver chamadas',export_cdr:'Exportar chamadas',play_recording:'Ouvir gravações',download_recording:'Baixar gravações',manage_access:'Conceder acessos'};
+const PERM_LABEL={view_extensions:'Ver ramais',manage_extensions:'Alterar ramais',view_queues:'Ver filas',manage_queues:'Alterar filas',send_to_crm:'Enviar ao CRM',run_dialer:'Usar o disparador',view_dialer:'Ver campanhas do disparador',manage_dialer:'Gerenciar o disparador',view_dashboard:'Ver dashboard',view_cdr:'Ver chamadas',export_cdr:'Exportar chamadas',play_recording:'Ouvir gravações',download_recording:'Baixar gravações',manage_access:'Conceder acessos'};
 const PROFILE_PT={SUPERADMIN:'Super Administrador',SUPERADMINISTRADOR:'Super Administrador',OWNER:'Proprietário',ADMIN:'Administrador',ADMINISTRADOR:'Administrador',AGENT:'Atendente',ATENDENTE:'Atendente',RESTRICTEDAGENT:'Atendente restrito'};
 const profilePt=(p)=>PROFILE_PT[String(p||'').toUpperCase().replace(/[^A-Z]/g,'')]||p||'';
 let RAM_TAB='users', RAM_USERS=[], RAM_RANGES=[], ACC=null, DU_USER=null;
@@ -1632,6 +1731,236 @@ async function downloadRecording(c,btn){
 function alertMsg(m){const v=document.querySelector('.view:not([hidden]) .appmsg');if(v){v.style.color='';v.textContent=m;}}
 $('#pl-dl').onclick=()=>{if(PL_CALL) downloadRecording(PL_CALL);};
 $('#pl-close').onclick=()=>{const au=$('#pl-audio');au.pause();au.removeAttribute('src');au.load();if(PL_URL){URL.revokeObjectURL(PL_URL);PL_URL=null;}$('#player').hidden=true;PL_CALL=null;};
+
+/* ---------- Disparador de ligações (campanhas) ---------- */
+let DZ_OPT=null, DZ_CUR=null, DZ_C=null, DZ_SCOPE='all', DZ_FILTER='', DZ_PAGE=1, DZ_TOTAL=0, DZ_POLL=null, DZ_EDIT=null, DZ_QT=null;
+const DZ_STATUS={READY:['Parada','off'],RUNNING:['Discando','run'],DONE:['Concluída','ok'],ERROR:['Parou com erro','err']};
+const DZ_T={PENDING:['Na fila','off'],DIALING:['Discando','run'],ANSWERED:['Atendeu','ok'],NO_ANSWER:['Não atendeu','warn'],ERROR:['Erro','err'],INTERRUPTED:['Interrompido','warn']};
+const DZ_PHASE={idle:'Parada',connecting:'Conectando ao PBX…',waiting_presence:'Esperando o ramal conectar',waiting_busy:'Ramal em ligação',out_of_hours:'Fora do horário',
+  dialing:'Discando',ringing:'Chamando o cliente',talking:'Em conversa',interval:'Intervalo',done:'Concluída',error:'Parou com erro',paused:'Pausada'};
+const dzBadge=(m,k)=>{const v=m[k]||[k,'off'];return '<span class="badge '+v[1]+'">'+esc(v[0])+'</span>';};
+const dzSec=(s)=>s==null?'—':(s>=60?Math.floor(s/60)+'min '+String(s%60).padStart(2,'0')+'s':s+'s');
+const dzDT=(d)=>d?new Date(d).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'—';
+const dzPhone=(d)=>/^\d{10,11}$/.test(d)?(d.length===11?'('+d.slice(0,2)+') '+d.slice(2,7)+'-'+d.slice(7):'('+d.slice(0,2)+') '+d.slice(2,6)+'-'+d.slice(6)):d;
+const dzUnans=(k)=>k.noAnswer+k.error+k.interrupted;
+function dzStopPoll(){ if(DZ_POLL){clearInterval(DZ_POLL);DZ_POLL=null;} }
+
+async function loadDisparador(){
+  dzStopPoll(); DZ_CUR=null; $('#dz-msg').textContent='';
+  $('#dz-detail-pane').hidden=true; $('#dz-list-pane').hidden=false;
+  $('#dz-rows').innerHTML=empty(7,'Carregando…');
+  try{
+    DZ_OPT=await api('/v1/dialer/options');
+    $('#dz-new').hidden=!(DZ_OPT.can.run||DZ_OPT.can.manage);
+    $('#dz-scope').hidden=!((DZ_OPT.can.view||DZ_OPT.can.manage)&&DZ_OPT.can.run);
+    await dzList();
+    DZ_POLL=setInterval(()=>{ if(document.hidden) return; (DZ_CUR?dzRefresh():dzList()).catch(()=>{}); },3000);
+  }catch(e){$('#dz-rows').innerHTML='';$('#dz-msg').textContent=e.message;}
+}
+
+async function dzList(){
+  const r=await api('/v1/dialer/campaigns'+(DZ_SCOPE==='mine'?'?mine=1':''));
+  const rows=$('#dz-rows');
+  if(!r.items.length){rows.innerHTML=empty(7,'Nenhuma campanha ainda.'+(DZ_OPT&&(DZ_OPT.can.run||DZ_OPT.can.manage)?' Clique em "Nova campanha" e cole a lista de números.':''));return;}
+  rows.innerHTML='';
+  for(const c of r.items){
+    const k=c.counts, done=k.answered+dzUnans(k), pct=(n)=>k.total?(100*n/k.total).toFixed(1)+'%':'0';
+    const tr=document.createElement('tr'); tr.style.cursor='pointer';
+    tr.innerHTML='<td><div class="u-name">'+esc(c.name)+'</div><div class="u-sub">Criada em '+esc(dzDT(c.createdAt))+'</div></td>'+
+      '<td>'+esc(c.ownerName||'—')+'<div class="u-sub">Ramal '+esc(c.extension)+'</div></td>'+
+      '<td>'+dzBadge(DZ_STATUS,c.running?'RUNNING':c.status)+'</td>'+
+      '<td><div class="dz-bar"><i class="a" style="width:'+pct(k.answered)+'"></i><i class="n" style="width:'+pct(k.noAnswer+k.interrupted)+'"></i><i class="e" style="width:'+pct(k.error)+'"></i></div><div class="u-sub" style="margin-top:4px">'+done+' de '+k.total+' discados</div></td>'+
+      '<td class="num">'+k.answered+'</td><td class="num">'+dzUnans(k)+'</td>'+
+      '<td>'+(c.crm?esc(c.crm.panelTitle||'')+' <span class="u-sub">› '+esc(c.crm.stepTitle||'')+'</span>':'<span class="muted">Não cria card</span>')+'</td>';
+    tr.onclick=()=>dzOpen(c.id);
+    rows.appendChild(tr);
+  }
+}
+document.querySelectorAll('#dz-scope .tab').forEach(t=>t.onclick=()=>{
+  DZ_SCOPE=t.dataset.s; document.querySelectorAll('#dz-scope .tab').forEach(x=>x.classList.toggle('active',x===t)); dzList().catch(e=>$('#dz-msg').textContent=e.message);
+});
+
+async function dzOpen(id){
+  DZ_CUR=id; DZ_PAGE=1; DZ_FILTER=''; $('#dz-q').value=''; $('#dz-msg').textContent='';
+  document.querySelectorAll('#dz-filter .tab').forEach(x=>x.classList.toggle('active',x.dataset.f===''));
+  $('#dz-list-pane').hidden=true; $('#dz-detail-pane').hidden=false; $('.main').scrollTop=0;
+  $('#dz-title').textContent='Carregando…'; $('#dz-actions').innerHTML=''; $('#dz-trows').innerHTML=empty(8,'Carregando…');
+  try{ await dzRefresh(); }catch(e){$('#dz-msg').textContent=e.message;}
+}
+$('#dz-back').onclick=()=>{ DZ_CUR=null; $('#dz-detail-pane').hidden=true; $('#dz-list-pane').hidden=false; dzList().catch(()=>{}); };
+
+async function dzRefresh(){
+  if(!DZ_CUR) return;
+  const id=DZ_CUR, c=await api('/v1/dialer/campaigns/'+id);
+  if(DZ_CUR!==id) return;
+  DZ_C=c; const k=c.counts, run=c.live.running;
+  $('#dz-title').textContent=c.name;
+  $('#dz-sub').innerHTML=esc((c.ownerName||'—')+' · ramal '+c.extension)+' · '+dzBadge(DZ_STATUS,run?'RUNNING':c.status)+
+    ' · toque '+c.ringSeconds+' s, intervalo '+c.intervalSec+' s'+(c.hourStart?', das '+esc(c.hourStart)+' às '+esc(c.hourEnd):'')+(c.dialPrefix?', prefixo '+esc(c.dialPrefix):'')+
+    ' · '+(c.crm?'card em '+esc(c.crm.panelTitle)+' › '+esc(c.crm.stepTitle):'não cria card');
+  dzActions(c);
+  // Ao vivo
+  const l=c.live, ph=run||l.phase!=='idle'?l.phase:'idle';
+  let msg=l.message;
+  if(!run&&(ph==='idle'||ph==='paused')) msg=c.status==='DONE'?'Todos os números da lista foram discados.':c.status==='ERROR'?(c.lastError||'A campanha parou com erro.'):(k.pending?'Parada. Clique em '+(c.startedAt?'Continuar':'Iniciar')+' para começar a discar.':'Sem números na fila.');
+  const cls=['dialing','ringing','talking'].includes(ph)?'on':['waiting_presence','waiting_busy','out_of_hours','interval','connecting'].includes(ph)?'wait':(ph==='error'||c.status==='ERROR')?'err':'';
+  const cur=l.current?'<div class="cur"><div class="u-name">'+esc(l.current.name||dzPhone(l.current.phone))+'</div><div class="u-sub">'+esc(l.current.name?dzPhone(l.current.phone)+' · ':'')+dzSec(l.seconds)+(l.current.cardKey?' · card #'+esc(l.current.cardKey):'')+'</div></div>':'';
+  $('#dz-live').innerHTML='<span class="dz-pulse '+cls+'"></span><div><div class="ph">'+esc(run?(DZ_PHASE[ph]||ph):(c.status==='DONE'?'Concluída':c.status==='ERROR'?'Parou com erro':'Parada'))+(l.pausing?' · pausando…':'')+'</div><div class="msg">'+esc(msg||'')+'</div></div>'+cur;
+  const pct=(n)=>k.total?Math.round(100*n/k.total)+'%':'—';
+  const reached=k.answered+k.noAnswer;
+  $('#dz-kpis').innerHTML=[['Números',k.total,''],['Na fila',k.pending,''],['Atenderam',k.answered,pct(k.answered)+' da lista'],['Não atenderam',k.noAnswer+k.interrupted,pct(k.noAnswer+k.interrupted)+' da lista'],['Erros',k.error,''],['Taxa de atendimento',reached?Math.round(100*k.answered/reached)+'%':'—','das ligações que saíram']]
+    .map(([a,b,s])=>'<div class="kpi"><div class="l">'+a+'</div><div class="v">'+b+'</div>'+(s?'<div class="s">'+s+'</div>':'')+'</div>').join('');
+  $('#dz-log').innerHTML=(l.log&&l.log.length)?l.log.map(x=>'<div class="ln '+x.kind+'"><span class="t">'+new Date(x.at).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit',second:'2-digit'})+'</span>'+esc(x.text)+'</div>').join(''):'<div class="muted" style="font-size:12.5px">Nada por enquanto.</div>';
+  await dzTargets();
+}
+
+function dzActions(c){
+  const box=$('#dz-actions'), k=c.counts, run=c.live.running, w=c.canWrite;
+  const b=(id,label,cls,title)=>'<button class="'+(cls||'act')+'" id="'+id+'"'+(title?' title="'+esc(title)+'"':'')+'>'+label+'</button>';
+  let h='';
+  if(w&&run) h+=b('dza-pause','Pausar','btn ghost','Para depois da ligação atual. Nunca corta uma conversa.');
+  if(w&&!run&&k.pending) h+=b('dza-start',c.startedAt?'Continuar':'Iniciar','btn');
+  if(w) h+=b('dza-add','Adicionar números');
+  if(w&&dzUnans(k)) h+=b('dza-retry','Ligar de novo para quem não atendeu','act','Recoloca na fila quem não atendeu, deu erro ou foi interrompido');
+  if(w&&dzUnans(k)) h+=b('dza-clone','Nova campanha com quem não atendeu');
+  h+=b('dza-csv','Relatório (CSV)');
+  if(dzUnans(k)) h+=b('dza-csv-n','Não atendidos (CSV)');
+  if(w&&!run) h+=b('dza-edit','Editar');
+  if(w&&!run) h+=b('dza-del','Excluir','act danger');
+  if(box.dataset.sig===h) return; // não recria os botões a cada atualização (perderia o clique)
+  box.dataset.sig=h; box.innerHTML=h;
+  const on=(id,fn)=>{const e=$('#'+id); if(e) e.onclick=fn;};
+  const act=async(path,body)=>{ $('#dz-msg').textContent=''; try{ const r=await api('/v1/dialer/campaigns/'+DZ_CUR+path,{method:'POST',body:JSON.stringify(body||{})}); await dzRefresh(); return r; }catch(e){ $('#dz-msg').textContent=e.message; } };
+  on('dza-start',()=>act('/start'));
+  on('dza-pause',()=>act('/pause'));
+  on('dza-retry',async()=>{ const r=await act('/retry'); if(r) { $('#dz-msg').style.color='var(--green)'; $('#dz-msg').textContent=r.count+' número(s) de volta na fila.'; setTimeout(()=>{$('#dz-msg').style.color='';},4000);} });
+  on('dza-clone',async()=>{ try{ const n=await api('/v1/dialer/campaigns/'+DZ_CUR+'/clone-unanswered',{method:'POST',body:JSON.stringify({})}); dzOpen(n.id); }catch(e){$('#dz-msg').textContent=e.message;} });
+  on('dza-csv',()=>dzDownload(''));
+  on('dza-csv-n',()=>dzDownload('?only=unanswered'));
+  on('dza-add',()=>{ $('#dza-text').value=''; $('#dza-msg').textContent=''; $('#dlg-dz-add').showModal(); });
+  on('dza-edit',()=>dzForm(DZ_C));
+  on('dza-del',async(ev)=>{
+    const btn=ev.currentTarget;
+    if(!btn.dataset.confirm){ btn.dataset.confirm='1'; btn.textContent='Confirmar exclusão'; setTimeout(()=>{ if(btn.isConnected){delete btn.dataset.confirm; btn.textContent='Excluir';} },4000); return; }
+    try{ await api('/v1/dialer/campaigns/'+DZ_CUR,{method:'DELETE'}); $('#dz-back').onclick(); }catch(e){$('#dz-msg').textContent=e.message;}
+  });
+}
+
+async function dzTargets(){
+  const id=DZ_CUR, qs=new URLSearchParams({page:String(DZ_PAGE),pageSize:'50'});
+  if(DZ_FILTER) qs.set('status',DZ_FILTER);
+  const q=$('#dz-q').value.trim(); if(q) qs.set('q',q);
+  const r=await api('/v1/dialer/campaigns/'+id+'/targets?'+qs);
+  if(DZ_CUR!==id) return;
+  DZ_TOTAL=r.total; const w=DZ_C&&DZ_C.canWrite;
+  const rows=$('#dz-trows');
+  $('#dz-tcount').textContent=r.total?((r.page-1)*r.pageSize+1)+'–'+Math.min(r.total,r.page*r.pageSize)+' de '+r.total:'';
+  $('#dz-prev').disabled=r.page<=1; $('#dz-next').disabled=r.page*r.pageSize>=r.total;
+  if(!r.items.length){rows.innerHTML=empty(8,DZ_FILTER||q?'Nenhum número com esse filtro.':'Nenhum número nesta campanha. Use "Adicionar números".');return;}
+  rows.innerHTML=r.items.map(t=>'<tr><td class="mono" style="color:var(--body);font-size:12.5px">'+esc(dzPhone(t.phone))+'</td><td>'+esc(t.name||'—')+'</td>'+
+    '<td>'+dzBadge(DZ_T,t.status)+(t.detail&&t.status!=='ANSWERED'?'<div class="u-sub">'+esc(t.detail)+'</div>':'')+'</td>'+
+    '<td class="num">'+t.attempts+'</td><td>'+esc(dzDT(t.lastAt))+'</td><td class="num">'+(t.status==='ANSWERED'?dzSec(t.talkSeconds):'—')+'</td>'+
+    '<td>'+(t.cardKey?'<span class="badge ok">#'+esc(t.cardKey)+'</span>':t.cardError?'<span class="badge err" title="'+esc(t.cardError)+'">Não criado</span>':'<span class="muted">—</span>')+'</td>'+
+    '<td style="text-align:right">'+(w&&t.status!=='DIALING'?'<button class="act danger" data-del="'+esc(t.id)+'" title="Tirar este número da campanha">×</button>':'')+'</td></tr>').join('');
+  rows.querySelectorAll('[data-del]').forEach(bt=>bt.onclick=async()=>{
+    try{ await api('/v1/dialer/campaigns/'+DZ_CUR+'/targets/'+bt.dataset.del,{method:'DELETE'}); await dzRefresh(); }catch(e){$('#dz-msg').textContent=e.message;}
+  });
+}
+document.querySelectorAll('#dz-filter .tab').forEach(t=>t.onclick=()=>{
+  DZ_FILTER=t.dataset.f; DZ_PAGE=1; document.querySelectorAll('#dz-filter .tab').forEach(x=>x.classList.toggle('active',x===t)); dzTargets().catch(e=>$('#dz-msg').textContent=e.message);
+});
+$('#dz-q').oninput=()=>{ clearTimeout(DZ_QT); DZ_QT=setTimeout(()=>{DZ_PAGE=1;dzTargets().catch(()=>{});},300); };
+$('#dz-prev').onclick=()=>{ if(DZ_PAGE>1){DZ_PAGE--;dzTargets().catch(()=>{});} };
+$('#dz-next').onclick=()=>{ DZ_PAGE++; dzTargets().catch(()=>{}); };
+
+async function dzDownload(qs){
+  $('#dz-msg').textContent='';
+  try{
+    const r=await fetch('/v1/dialer/campaigns/'+DZ_CUR+'/export'+qs,{headers:{Authorization:'Bearer '+JWT}});
+    if(!r.ok){ const b=await r.json().catch(()=>({})); throw new Error(b.error||('HTTP '+r.status)); }
+    const name=((r.headers.get('Content-Disposition')||'').match(/filename="([^"]+)"/)||[])[1]||'disparador.csv';
+    const url=URL.createObjectURL(await r.blob()); const a=document.createElement('a'); a.href=url; a.download=name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),5000);
+  }catch(e){$('#dz-msg').textContent=e.message;}
+}
+
+/* Arquivo CSV do Excel: tenta UTF-8; se vier com caractere inválido, lê como Windows-1252 (padrão do Excel no Brasil). */
+function dzReadFile(file,target){
+  const rd=(enc)=>new Promise((ok,ko)=>{const f=new FileReader();f.onload=()=>ok(String(f.result||''));f.onerror=ko;f.readAsText(file,enc);});
+  rd('utf-8').then(t=>t.includes('�')?rd('windows-1252'):t).then(t=>{ target.value=(target.value.trim()?target.value.trim()+'\n':'')+t; }).catch(()=>{});
+}
+$('#dzc-file-btn').onclick=()=>$('#dzc-file').click();
+$('#dzc-file').onchange=(e)=>{ const f=e.target.files[0]; if(f) dzReadFile(f,$('#dzc-text')); e.target.value=''; };
+$('#dza-file-btn').onclick=()=>$('#dza-file').click();
+$('#dza-file').onchange=(e)=>{ const f=e.target.files[0]; if(f) dzReadFile(f,$('#dza-text')); e.target.value=''; };
+
+$('#dza-save').onclick=async()=>{
+  const btn=$('#dza-save'); $('#dza-msg').textContent=''; btn.disabled=true;
+  try{
+    const r=await api('/v1/dialer/campaigns/'+DZ_CUR+'/targets',{method:'POST',body:JSON.stringify({text:$('#dza-text').value})});
+    $('#dlg-dz-add').close(); await dzRefresh();
+    $('#dz-msg').style.color='var(--green)'; $('#dz-msg').textContent=r.added+' número(s) adicionado(s)'+(r.repeated?', '+r.repeated+' já estavam na campanha':'')+(r.ignored?', '+r.ignored+' linha(s) ignorada(s)':'')+'.';
+    setTimeout(()=>{$('#dz-msg').style.color='';},5000);
+  }catch(e){$('#dza-msg').textContent=e.message;}
+  finally{btn.disabled=false;}
+};
+
+function dzFillSteps(stepId){
+  const p=((DZ_OPT&&DZ_OPT.crm.panels)||[]).find(x=>x.id===$('#dzc-panel').value);
+  $('#dzc-step').innerHTML=(p?p.steps:[]).map(s=>'<option value="'+esc(s.id)+'"'+(s.id===stepId?' selected':'')+'>'+esc(s.title)+'</option>').join('');
+  $('#dzc-step').disabled=!p; $('#dzc-crm-what').hidden=!p;
+}
+$('#dzc-panel').onchange=()=>dzFillSteps();
+
+$('#dz-new').onclick=()=>dzForm(null);
+function dzForm(c){
+  DZ_EDIT=c; const o=DZ_OPT;
+  $('#dzc-title').textContent=c?'Editar campanha':'Nova campanha';
+  $('#dzc-save').textContent=c?'Salvar':'Criar campanha';
+  $('#dzc-msg').textContent='';
+  $('#dzc-name').value=c?c.name:'';
+  $('#dzc-list-wrap').hidden=!!c; $('#dzc-text').value='';
+  // Atendente: quem gerencia escolhe; os demais usam o próprio ramal.
+  const ownerWrap=$('#dzc-owner-wrap');
+  ownerWrap.hidden=!!c||!o.can.manage;
+  if(!c&&o.can.manage){
+    $('#dzc-owner').innerHTML=o.agents.map(a=>'<option value="'+esc(a.userId)+'"'+(a.userId===o.me.userId?' selected':'')+'>'+esc(a.name)+' · ramal '+esc(a.extension)+(a.status==='online'?' · conectado':'')+'</option>').join('');
+    if(!o.agents.length) $('#dzc-msg').textContent='Nenhum atendente com ramal vinculado. Vincule os ramais na tela Ramais.';
+  } else if(!c&&!o.me.extension) $('#dzc-msg').textContent='Você não tem ramal vinculado. Peça ao gestor para vincular em Ramais.';
+  $('#dzc-ring').value=c?c.ringSeconds:30; $('#dzc-int').value=c?c.intervalSec:3;
+  $('#dzc-hs').value=c?(c.hourStart||''):'08:00'; $('#dzc-he').value=c?(c.hourEnd||''):'18:00';
+  $('#dzc-prefix').value=c?(c.dialPrefix||''):'';
+  const panels=o.crm.panels||[];
+  $('#dzc-panel').innerHTML='<option value="">Não criar card</option>'+panels.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.title)+'</option>').join('');
+  $('#dzc-panel').disabled=!!o.crm.error;
+  $('#dzc-crm-hint').textContent=o.crm.error?('CRM indisponível: '+o.crm.error+'.'):'O card leva o contato (criado com o nome da lista, se o número ainda não for contato). Dados da ligação e link "Abrir no painel" entram no card quando ela aparece no histórico do PBX.';
+  $('#dzc-panel').value=c&&c.crm?c.crm.panelId:'';
+  dzFillSteps(c&&c.crm?c.crm.stepId:undefined);
+  $('#dzc-tr-wrap').hidden=!o.can.transcript; $('#dzc-au-wrap').hidden=!o.can.audio;
+  $('#dzc-tr').checked=c?!!(c.crm&&c.crm.transcript):o.can.transcript;
+  $('#dzc-au').checked=c?!!(c.crm&&c.crm.audio):false;
+  $('#dlg-dz').showModal(); $('#dzc-name').focus();
+}
+$('#dzc-save').onclick=async()=>{
+  const btn=$('#dzc-save'); $('#dzc-msg').textContent='';
+  const step=$('#dzc-panel').value?$('#dzc-step').value:'';
+  const body={
+    name:$('#dzc-name').value, ringSeconds:$('#dzc-ring').value, intervalSec:$('#dzc-int').value,
+    hourStart:$('#dzc-hs').value, hourEnd:$('#dzc-he').value, dialPrefix:$('#dzc-prefix').value,
+    crm:step?{stepId:step,transcript:DZ_OPT.can.transcript&&$('#dzc-tr').checked,audio:DZ_OPT.can.audio&&$('#dzc-au').checked}:null,
+  };
+  if(!DZ_EDIT){ body.text=$('#dzc-text').value; if(DZ_OPT.can.manage) body.ownerUserId=$('#dzc-owner').value; }
+  btn.disabled=true;
+  try{
+    if(DZ_EDIT){ await api('/v1/dialer/campaigns/'+DZ_EDIT.id,{method:'PATCH',body:JSON.stringify(body)}); $('#dlg-dz').close(); await dzRefresh(); }
+    else{
+      const r=await api('/v1/dialer/campaigns',{method:'POST',body:JSON.stringify(body)});
+      $('#dlg-dz').close(); await dzOpen(r.id);
+      $('#dz-msg').style.color='var(--green)'; $('#dz-msg').textContent='Campanha criada com '+r.added.added+' número(s)'+(r.added.repeated?' ('+r.added.repeated+' repetido(s) ignorado(s))':'')+(r.added.ignored?', '+r.added.ignored+' linha(s) sem telefone válido':'')+'.';
+      setTimeout(()=>{$('#dz-msg').style.color='';},6000);
+    }
+  }catch(e){$('#dzc-msg').textContent=e.message;}
+  finally{btn.disabled=false;}
+};
 
 tryAuto();
 </script>

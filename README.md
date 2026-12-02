@@ -13,6 +13,7 @@ Produto multi-empresa (multi-tenant) e preparado para whitelabel: hoje atende a 
 | Softphone (extensão) | Registro automático do ramal ao abrir o Comunic Chat ("login integrado"), ligar, receber (com toque e notificação), mudo, espera, DTMF, transferência cega e assistida, histórico de chamadas |
 | Contatos (extensão) | Buscar por nome ou número, criar e editar (nunca remover), ligar para o contato |
 | Painel de gestão | Abre dentro do Comunic Chat, entrada automática pela extensão (sem senha), vínculo usuário → ramal com validação de faixa, cadastro de empresas, PBX e faixas |
+| Disparador | Campanhas de ligações automáticas a partir de uma lista (Excel/CSV): quem atende vai para o ramal e ganha card no CRM; relatório de quem atendeu e de quem não atendeu |
 | Segurança | Login validado no backend, controle de acesso por papel (RBAC multinível), segredos cifrados no banco, nenhum segredo no navegador |
 
 Em construção: ingestão de CDR (Dashboard, Chamadas, Gravações), deploy em produção. Detalhes em [`CHANGELOG.md`](CHANGELOG.md) e nas limitações de [`docs/arquitetura.md`](docs/arquitetura.md).
@@ -64,6 +65,7 @@ Painel de gestão: `http://localhost:8787/painel` (entra pela extensão). Em pro
 | [docs/painel-gestao-rbac.md](docs/painel-gestao-rbac.md) | Painel no iframe do Comunic Chat (cadastro do menu), papéis, matriz de permissões |
 | [docs/integracoes-helena-yeastar.md](docs/integracoes-helena-yeastar.md) | Como integramos com Helena e Yeastar, armadilhas conhecidas |
 | [docs/implantacao.md](docs/implantacao.md) | Subir a plataforma num servidor (VPS) |
+| [docs/disparador-de-ligacoes.md](docs/disparador-de-ligacoes.md) | Disparador de ligações: como funciona, decisões, permissões, testes no PBX |
 | [docs/replicacao-nova-empresa.md](docs/replicacao-nova-empresa.md) | Habilitar uma nova empresa (tenant) |
 | [docs/notas-tecnicas/LEIA-ME.md](docs/notas-tecnicas/LEIA-ME.md) · [docs/comunic-chat-api/](docs/comunic-chat-api/) | Referência da API do Comunic Chat |
 | [docs/escopo-comunic-sip-v1.md](docs/escopo-comunic-sip-v1.md) · [docs/equipe-comunic-sip.md](docs/equipe-comunic-sip.md) | Escopo da v1 e equipe |

@@ -55,11 +55,17 @@ interface CompanyMap {
 async function loadMap(pbxId: string): Promise<CompanyMap> {
   const companies = await prisma.company.findMany({ where: { pbxId }, include: { ranges: true, links: true } });
   const dids = await prisma.didRoute.findMany({ where: { pbxId } });
+  const dialerQueues = await prisma.dialerQueue.findMany({ where: { pbxId } });
   const ranges: CompanyMap['ranges'] = [];
   const links = new Map<string, string>();
   for (const c of companies) {
     for (const r of c.ranges) ranges.push({ companyId: c.id, from: r.fromExt, to: r.toExt });
     for (const l of c.links) links.set(`${c.id}|${l.extensionNumber}`, l.helenaUserId);
+    // Fila do disparador: a chamada sai "pela fila", mas é do atendente dono do ramal.
+    for (const q of dialerQueues.filter((d) => d.companyId === c.id)) {
+      const owner = c.links.find((l) => l.extensionNumber === q.extension);
+      if (owner) links.set(`${c.id}|${q.queueNumber}`, owner.helenaUserId);
+    }
   }
   return { ranges, links, dids: new Map(dids.map((d) => [d.didNumber, d.companyId])) };
 }

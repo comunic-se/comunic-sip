@@ -500,3 +500,39 @@ export async function deleteQueue(pbx: PbxCreds, id: number): Promise<'deleted' 
     throw e;
   }
 }
+
+// ---------------------------------------------------------------------------
+// Controle de chamadas (disparador): call/dial, call/query, call/hangup.
+// Mesmo uso do Comunic Shot (Python, testado no PBX da Comunic): a origem é uma
+// FILA que só tem o ramal do atendente; o PBX liga para o número externo e, quando
+// ele atende, entrega na fila, que toca o ramal. Pela API o PBX não liga de um
+// número externo direto para um ramal.
+// ---------------------------------------------------------------------------
+
+/** Perna da chamada em call/query: { <tipo>: { channel_id, member_status, to, ... } }. */
+export interface PbxCallMember { channel_id?: string; member_status?: string; to?: string; from?: string; number?: string }
+export interface PbxActiveCall { call_id?: string; members?: Record<string, PbxCallMember>[] }
+
+/** Origina a chamada. NUNCA repete (repetir ligaria duas vezes). Devolve o call_id, se vier. */
+export async function callDial(pbx: PbxCreds, caller: string, callee: string, dialPermission?: string): Promise<string | null> {
+  const body: Record<string, string> = { caller, callee };
+  if (dialPermission) body.dial_permission = dialPermission;
+  const r = await openapiPost(pbx, 'v1.0/call/dial', body);
+  return r.call_id != null ? String(r.call_id) : null;
+}
+
+/** Chamadas em curso (call/query). Filtro por ramal, call_id ou tipo. Erro do PBX = lista vazia. */
+export async function callQuery(pbx: PbxCreds, q: { extension?: string; call_id?: string; type?: string }): Promise<PbxActiveCall[]> {
+  try {
+    const r = await openapiGet(pbx, 'v1.0/call/query', q as Record<string, string>);
+    return Array.isArray(r.data) ? r.data : [];
+  } catch (e) {
+    if (e instanceof PbxApiError && e.errcode !== null) return [];
+    throw e;
+  }
+}
+
+/** Desliga uma perna da chamada. */
+export async function callHangup(pbx: PbxCreds, channelId: string): Promise<void> {
+  await openapiPost(pbx, 'v1.0/call/hangup', { channel_id: channelId });
+}

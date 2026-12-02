@@ -204,6 +204,29 @@ O atendente vincula a ligação a um card enquanto fala; o backend anota quando 
 
 Respostas **403** dizem "você não tem permissão para esta ação" ou "fora do seu escopo".
 
+## Disparador de ligações (JWT)
+
+Ver `docs/disparador-de-ligacoes.md`. Acesso: `run_dialer` (campanhas no próprio ramal, de quem é dono ou criou), `view_dialer` (ver as da empresa), `manage_dialer` (criar/rodar para qualquer atendente da empresa). Campanha de outra pessoa sem acesso responde **404**.
+
+| Método | Rota | Descrição |
+|---|---|---|
+| GET | `/v1/dialer/options` | `{ can: {run, view, manage, transcript, audio}, me: {userId, extension, status}, agents: [{userId, name, extension, status}] (só com manage), crm: {panels: [{id,title,steps}], error} }` |
+| GET | `/v1/dialer/campaigns` | Campanhas: da empresa (view/manage) ou as próprias. `?mine=1` força as próprias. Cada item com `counts` (`total, pending, dialing, answered, noAnswer, error, interrupted`) e `running` |
+| POST | `/v1/dialer/campaigns` | `{ name, ownerUserId?, text?, ringSeconds? (10–120, padrão 30), intervalSec? (0–600, 3), hourStart?, hourEnd? ("HH:MM", fuso do PBX), dialPrefix?, crm?: {stepId, transcript?, audio?} \| null }`. `ownerUserId` de outra pessoa exige `manage_dialer`; o dono precisa ter ramal. `text` = lista colada/CSV. Resposta com `added: {added, repeated, ignored}` |
+| GET | `/v1/dialer/campaigns/:id` | Campanha + `live` (`running, pausing, phase, message, seconds, current {phone,name,cardKey}, log[]`) + `canWrite` |
+| PATCH | `/v1/dialer/campaigns/:id` | Mesmos campos de configuração (parada). **409** se estiver discando |
+| DELETE | `/v1/dialer/campaigns/:id` | Exclui campanha e números (parada) |
+| POST | `/v1/dialer/campaigns/:id/targets` | `{ text }` — acrescenta números (sem repetir; até 5000 por campanha) → `{ added, repeated, ignored }` |
+| GET | `/v1/dialer/campaigns/:id/targets` | `?status=PENDING\|ANSWERED\|UNANSWERED\|…&q=&page=&pageSize=` — números com situação, tentativas, última tentativa, conversa (s), card |
+| DELETE | `/v1/dialer/campaigns/:id/targets/:tid` | Tira um número (não pode estar sendo discado) |
+| POST | `/v1/dialer/campaigns/:id/start` | Inicia/continua. Confere ramal ainda vinculado, um disparo por ramal, números na fila, API do PBX e, com card, token do Comunic Chat + `send_to_crm` (e `play_recording`/`download_recording` para transcrição/áudio). Quem inicia é o dono das anotações no CRM |
+| POST | `/v1/dialer/campaigns/:id/pause` | Para depois da ligação atual (chamada ainda tocando é desligada e o número volta para a fila) |
+| POST | `/v1/dialer/campaigns/:id/retry` | "Ligar de novo para quem não atendeu": `NO_ANSWER`, `ERROR`, `INTERRUPTED` → `PENDING` |
+| POST | `/v1/dialer/campaigns/:id/clone-unanswered` | `{ name? }` — nova campanha só com quem não atendeu (mesmas configurações) |
+| GET | `/v1/dialer/campaigns/:id/export` | CSV (`;`, BOM). `?only=unanswered` = só quem não atendeu. Auditoria `dialer_export` |
+
+Situações do número: `PENDING` (na fila), `DIALING`, `ANSWERED`, `NO_ANSWER` (tempo de toque, ocupado ou recusou), `ERROR` (o PBX recusou / não saiu), `INTERRUPTED` (servidor reiniciou durante a ligação). Auditoria: `dialer_campaign_create/update/delete/start/pause/retry`, `dialer_targets_add`, `dialer_queue_create`.
+
 ## Presença (JWT)
 
 | Método | Rota | Descrição |

@@ -313,3 +313,89 @@ model CrmLink {
   @@index([companyId, userId])
   @@map("crm_link")
 }
+
+// ---------------------------------------------------------------------------
+// Disparador de ligações (docs/disparador-de-ligacoes.md)
+// ---------------------------------------------------------------------------
+
+// Fila "Disparador <ramal>" criada no PBX para originar as chamadas do disparador:
+// só o ramal como agente fixo. O PBX liga para o número externo a partir dela e,
+// quando atende, toca o ramal. Não aparece na tela Filas.
+model DialerQueue {
+  id          String   @id @default(uuid())
+  companyId   String   @map("company_id")
+  pbxId       String   @map("pbx_id")
+  extension   String
+  pbxQueueId  Int      @map("pbx_queue_id")
+  queueNumber String   @map("queue_number")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@unique([pbxId, extension])
+  @@unique([pbxId, queueNumber])
+  @@index([companyId])
+  @@map("dialer_queue")
+}
+
+// Campanha: lista de números discada no ramal de um atendente.
+// status: READY (montada/pausada) | RUNNING | DONE | ERROR
+model DialCampaign {
+  id            String       @id @default(uuid())
+  companyId     String       @map("company_id")
+  // Atendente que recebe as chamadas (dono do ramal)
+  ownerUserId   String       @map("owner_user_id")
+  extension     String
+  name          String
+  status        String       @default("READY")
+  // Tempo de toque no cliente (s), intervalo entre ligações (s), janela "HH:MM"
+  ringSeconds   Int          @default(30) @map("ring_seconds")
+  intervalSec   Int          @default(3) @map("interval_sec")
+  hourStart     String?      @map("hour_start")
+  hourEnd       String?      @map("hour_end")
+  // Prefixo da rota de saída, se houver (ex.: 0)
+  dialPrefix    String       @default("") @map("dial_prefix")
+  // CRM: card para quem atendeu, na etapa escolhida (nulo = não cria card)
+  crmPanelId    String?      @map("crm_panel_id")
+  crmPanelTitle String?      @map("crm_panel_title")
+  crmStepId     String?      @map("crm_step_id")
+  crmStepTitle  String?      @map("crm_step_title")
+  // { details, transcript, audio, link } da anotação automática no card
+  crmOpts       Json?        @map("crm_opts")
+  // Claims de quem iniciou (escopo das anotações no CRM é o dele)
+  startedBy     Json?        @map("started_by")
+  lastError     String?      @map("last_error")
+  createdBy     String       @map("created_by")
+  createdAt     DateTime     @default(now()) @map("created_at")
+  updatedAt     DateTime     @updatedAt @map("updated_at")
+  startedAt     DateTime?    @map("started_at")
+  finishedAt    DateTime?    @map("finished_at")
+  targets       DialTarget[]
+
+  @@index([companyId, createdAt])
+  @@index([status])
+  @@map("dial_campaign")
+}
+
+// Número de uma campanha e o resultado.
+// status: PENDING | DIALING | ANSWERED | NO_ANSWER | ERROR | INTERRUPTED
+model DialTarget {
+  id          String       @id @default(uuid())
+  campaignId  String       @map("campaign_id")
+  campaign    DialCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  position    Int
+  phone       String
+  name        String?
+  status      String       @default("PENDING")
+  detail      String?
+  attempts    Int          @default(0)
+  lastAt      DateTime?    @map("last_at")
+  answeredAt  DateTime?    @map("answered_at")
+  talkSeconds Int?         @map("talk_seconds")
+  pbxCallId   String?      @map("pbx_call_id")
+  cardId      String?      @map("card_id")
+  cardKey     String?      @map("card_key")
+  cardError   String?      @map("card_error")
+
+  @@unique([campaignId, phone])
+  @@index([campaignId, status, position])
+  @@map("dial_target")
+}

@@ -28,13 +28,13 @@ import {
   scopedWhere, nameMap, transcriptOf, fetchFromPbx, recordingName, DIR_PT, STATUS_PT, TZ_MIN,
 } from './routes-calls.js';
 
-class HttpError { constructor(readonly code: number, readonly msg: string) {} }
+export class HttpError { constructor(readonly code: number, readonly msg: string) {} }
 
 // ---------------------------------------------------------------------------
 // Helena
 // ---------------------------------------------------------------------------
 
-async function helenaToken(companyId: string | null): Promise<string> {
+export async function helenaToken(companyId: string | null): Promise<string> {
   if (!companyId) throw new HttpError(400, 'chamada sem empresa');
   const c = await prisma.company.findUnique({ where: { id: companyId }, select: { helenaApiTokenEnc: true } });
   if (!c?.helenaApiTokenEnc) throw new HttpError(400, 'token da API do Comunic Chat não configurado para esta empresa');
@@ -60,7 +60,7 @@ function helenaFail(what: string, r: { status: number; j: any }): never {
 /** Painéis com etapas (cache de 5 min por empresa). */
 type Panel = { id: string; title: string; steps: { id: string; title: string }[] };
 const panelCache = new Map<string, { at: number; data: Promise<Panel[]> }>();
-function panels(companyId: string, token: string): Promise<Panel[]> {
+export function panels(companyId: string, token: string): Promise<Panel[]> {
   const hit = panelCache.get(companyId);
   if (hit && Date.now() - hit.at < 5 * 60_000) return hit.data;
   const data = H(token, 'GET', '/crm/v2/panel?PageSize=100&IncludeDetails=Steps').then((r): Panel[] => {
@@ -126,7 +126,7 @@ async function crmLookup(companyId: string, token: string, phone: string | null)
  * Card escolhido (confere na Helena) ou card novo numa etapa, já com o contato do número.
  * `contactName`: sem contato com esse número, cria o contato junto (só no card novo).
  */
-async function resolveCard(
+export async function resolveCard(
   companyId: string, token: string, phone: string | null,
   b: { cardId?: string; newCard?: { stepId?: string; title?: string; contactName?: string } },
 ): Promise<{ cardId: string; cardKey: string | null; cardTitle: string | null; created: boolean }> {
@@ -171,7 +171,7 @@ function newRecLink(callId: string): string {
 }
 
 /** Endereço público do backend: PUBLIC_URL ou o próprio pedido (atrás do proxy). */
-function publicBase(req: FastifyRequest): string {
+export function publicBase(req: FastifyRequest): string {
   const env = (process.env.PUBLIC_URL ?? '').replace(/\/+$/, '');
   return env || `${req.protocol}://${req.headers.host}`;
 }

@@ -4,6 +4,9 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 
 ## [Não lançado]
 
+### Adicionado
+- **Disparador de ligações** (substitui o Comunic Shot). Tela **Disparador** no painel: campanha com lista colada do Excel ou CSV, o backend liga um número por vez no ramal do atendente (fila "Disparador <ramal>" criada sozinha no bloco da empresa), só com a extensão conectada, no horário da campanha; quem atende vai para o ramal e ganha um **card no painel/etapa escolhido** (contato criado com o nome da lista se ainda não existir), com dados, áudio e transcrição anotados depois pelo processo de vínculos de CRM. Relatório por número, "Ligar de novo para quem não atendeu", "Nova campanha com quem não atendeu" e CSV (todos ou só não atendidos). O atendente cria para o próprio ramal; o gestor para qualquer atendente. Permissões `run_dialer`, `view_dialer`, `manage_dialer`. Rotas `/v1/dialer/*`. Chamadas do disparador ficam com o atendente no histórico (fila do disparador mapeada para o dono do ramal na coleta). Migration `20261204120000_dialer`.
+
 ### Alterado
 - **Extensão: segue o ramal vinculado no painel** (0.2.10). Trocar o ramal de alguém em Ramais → Configurar faz a extensão dessa pessoa reconectar no ramal novo em até 1 minuto (o aviso de presença `POST /v1/presence` agora devolve o ramal vinculado). Desvincular desconecta o ramal e mostra "Nenhum ramal vinculado a você"; ao vincular de novo, conecta sozinho. Nunca no meio de uma ligação: a troca acontece quando ela termina.
 - **Painel: sessão renovada a cada abertura e botão Sair.** Ao abrir/recarregar, o painel pede a sessão de novo à extensão, então papel e acessos alterados valem na hora (antes reaproveitava a sessão guardada por até 12 h). Sem extensão respondendo, usa a guardada. Botão **Sair** no fim do menu lateral.

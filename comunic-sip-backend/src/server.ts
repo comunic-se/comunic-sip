@@ -15,6 +15,8 @@ import { startCdrSync } from './cdr-sync.js';
 import { registerCallRoutes } from './routes-calls.js';
 import { registerQueueRoutes } from './routes-queues.js';
 import { registerCrmRoutes, startCrmLinks } from './routes-crm.js';
+import { registerDialerRoutes } from './routes-dialer.js';
+import { startDialer } from './dialer.js';
 import { registerRateLimit, LIMITS } from './rate-limit.js';
 
 const app = Fastify({ logger: true, trustProxy: config.trustProxy });
@@ -42,6 +44,7 @@ await registerAccessRoutes(app);
 await registerCallRoutes(app);
 await registerQueueRoutes(app);
 await registerCrmRoutes(app);
+await registerDialerRoutes(app);
 
 app.get('/health', async () => ({ ok: true }));
 
@@ -119,5 +122,5 @@ app.get('/v1/me', { preHandler: requireAuth() }, async (req) => ({ user: req.use
 
 assertConfig();
 app.listen({ port: config.port, host: config.host })
-  .then(() => { app.log.info(`Comunic.SIP backend em http://${config.host}:${config.port}`); startCdrSync(app.log); startCrmLinks(app.log); })
+  .then(() => { app.log.info(`Comunic.SIP backend em http://${config.host}:${config.port}`); startCdrSync(app.log); startCrmLinks(app.log); startDialer(app.log).catch((e) => app.log.error(e)); })
   .catch((err) => { app.log.error(err); process.exit(1); });

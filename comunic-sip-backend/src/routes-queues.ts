@@ -319,9 +319,11 @@ function refs(numbers: string[], ids: Map<string, number>, current?: PbxQueueAge
 
 /** Filas do PBX cujo número está no bloco da empresa e que ninguém vinculou ainda. */
 async function unlinkedQueues(ctx: Ctx): Promise<PbxQueue[]> {
-  const linked = new Set(
-    (await prisma.queueLink.findMany({ where: { pbxId: ctx.pbxId }, select: { pbxQueueId: true } })).map((l) => l.pbxQueueId),
-  );
+  const linked = new Set([
+    ...(await prisma.queueLink.findMany({ where: { pbxId: ctx.pbxId }, select: { pbxQueueId: true } })).map((l) => l.pbxQueueId),
+    // Filas do disparador (uma por ramal) são do sistema: não aparecem para importar.
+    ...(await prisma.dialerQueue.findMany({ where: { pbxId: ctx.pbxId }, select: { pbxQueueId: true } })).map((l) => l.pbxQueueId),
+  ]);
   const out: PbxQueue[] = [];
   for (let page = 1; page <= 20; page++) {
     const r = await openapiGet(ctx.creds, 'v1.0/queue/list', { page, page_size: 100 });

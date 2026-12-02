@@ -65,6 +65,9 @@ Escopos: `all` > `partner` > `company` > `department` > `self`. "—" = sem aces
 | `play_recording` (ouvir) | all | partner | company | — | department | self |
 | `download_recording` (baixar) | all | partner | company | — | — | — |
 | `send_to_crm` (anotar chamada num card) | all | partner | company | — | department | self |
+| `run_dialer` (disparador no próprio ramal) | all | partner | company | — | self | self |
+| `view_dialer` (ver campanhas da empresa) | all | partner | company | company | — | — |
+| `manage_dialer` (campanhas de qualquer atendente) | all | partner | company | — | — | — |
 
 Fonte de verdade: `MATRIX` em `src/rbac.ts`.
 
@@ -102,6 +105,7 @@ Mudança de perfil ou de setor no Comunic Chat vale no próximo login da pessoa 
 | Dashboard (indicadores, por dia/hora, por atendente) | `view_dashboard` | **pronto** — períodos Hoje / 7 / 30 dias; filtros por grupo e atendente |
 | Chamadas com gravações (filtros por período, tipo, status, grupo, atendente e "só com gravação"; ouvir; baixar uma; marcar várias e baixar em ZIP; exportar CSV) | `view_cdr` / `play_recording` / `download_recording` / `export_cdr` | **pronto** — a antiga tela Gravações foi absorvida |
 | Empresas (cadastro, PBX, faixas, token, ativar/desativar) | `provision_company` / `manage_pbx` | **pronto** — só aparece para SUPER/PARTNER; aba PBX só para SUPER |
+| Disparador (campanhas de ligações automáticas, card no CRM para quem atendeu, relatório) | `run_dialer` / `view_dialer` / `manage_dialer` | **novo** — ver `disparador-de-ligacoes.md` |
 
 ## Regras do módulo Empresas
 - Nova empresa: ID da conta no Comunic Chat (UUID), nome, PBX, faixa inicial, token do Helena (opcional, pode ser depois) e se já nasce ativa.
