@@ -1,7 +1,7 @@
 // Service worker: orquestra. Cria/garante o offscreen, repassa mensagens
 // entre popup e offscreen e guarda o último status de registro e da chamada.
 import type { AnyMessage, CallState, Contact, RegSnapshot, StatusSnapshot, SdkConfig } from './shared/messages';
-import { toDialable, formatBR } from './shared/phone';
+import { toDialable, toPbxNumber, formatBR } from './shared/phone';
 import { BACKEND_URL } from './shared/config';
 import { DEFAULT_AUDIO, type AudioSettings } from './shared/audio';
 
@@ -621,8 +621,11 @@ chrome.runtime.onMessage.addListener((raw: AnyMessage, sender, sendResponse) => 
         break;
       }
       case 'CALL': {
+        // Teclado/histórico/contatos: tira espaço, traço, parênteses e o 55 (o PBX recusa).
+        const number = toPbxNumber(raw.number);
+        if (!number) break;
         await ensureOffscreen();
-        sendToOffscreen({ target: 'offscreen', type: 'CALL', number: raw.number });
+        sendToOffscreen({ target: 'offscreen', type: 'CALL', number });
         break;
       }
       case 'CALL_ACTION': {

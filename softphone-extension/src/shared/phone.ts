@@ -30,3 +30,17 @@ export function formatBR(d: string): string {
     ? `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`
     : `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}`;
 }
+
+/** Só caracteres de telefone (dígitos, espaço, ( ) . - + * #): o que dá para limpar e discar. */
+export const looksLikeNumber = (text: string): boolean => /^[\d\s().+*#-]+$/.test(String(text ?? '').trim()) && /\d/.test(text);
+
+/**
+ * Número para o PBX a partir do que a pessoa digitou/colou, em QUALQUER saída (teclado,
+ * histórico, contatos, transferência). O PBX não aceita espaço, traço nem parênteses:
+ *   - telefone brasileiro válido → DDD + número (mesma regra do click-to-call, sem 55);
+ *   - resto (ramal, *código, 0800, internacional) → só dígitos, * e #.
+ */
+export function toPbxNumber(text: string): string {
+  const raw = String(text ?? '').trim();
+  return toDialable(raw) ?? raw.replace(/[^\d*#]/g, '');
+}

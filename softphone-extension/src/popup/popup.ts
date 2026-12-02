@@ -15,7 +15,7 @@ import type {
 } from '../shared/messages';
 import { DEFAULT_AUDIO, RINGTONES, type AudioSettings, type RingTone } from '../shared/audio';
 import { BUILD_INFO } from '../shared/config';
-import { toDialable, formatBR } from '../shared/phone';
+import { toDialable, toPbxNumber, looksLikeNumber, formatBR } from '../shared/phone';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 
@@ -623,7 +623,8 @@ for (const [d, letters] of PAD) {
 /** Destino da transferência: número digitado, ou o ramal do único nome que bate com a busca. */
 function transferDest(): string {
   const v = transferInput.value.trim();
-  if (!v || /^[0-9*#+]+$/.test(v)) return v;
+  if (!v) return v;
+  if (looksLikeNumber(v)) return toPbxNumber(v); // "(21) 96659-4000" → 21966594000
   const hits = searchDirectory(v);
   if (hits.length === 1) return hits[0].extension;
   renderSearch(); // vários (ou nenhum): os resultados ficam à vista para escolher
