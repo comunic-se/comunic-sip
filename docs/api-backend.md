@@ -177,6 +177,19 @@ Permissão `send_to_crm` e a chamada no escopo dela. Usa o token da Helena da em
 | GET | `/v1/panel/calls/:id/crm` | `{ phone, contact: {id,name}\|null, cards: [{id,key,title,panelTitle,stepTitle,status}], panels: [{id,title,steps:[{id,title}]}], can: {transcript, audio} }`. Contato pelo número externo da chamada (com/sem 55); cards dele em todos os painéis (arquivados de fora) |
 | POST | `/v1/panel/calls/:id/crm` | `{ cardId \| newCard: {stepId,title}, details?, transcript?, audio?, link?, note? }` → anotação `POST /crm/v1/panel/card/{id}/note` em texto simples. Card novo leva o contato, se existir. Áudio: link temporário `GET /v1/public/rec/<token>/<arquivo>` (10 min, até 3 downloads, apagado logo após a anotação) que a Helena baixa e copia (`cdn.flw.chat`). Resposta `{ ok, cardId, cardKey, cardTitle, createdCard, audioOk }`. Auditoria `crm_note` |
 
+#### Durante a ligação (extensão)
+
+O atendente vincula a ligação a um card enquanto fala; o backend anota quando a ligação entra no CDR. Tabela `crm_link`: `PENDING` (espera a ligação no CDR) → `NOTED` (anotado; espera a transcrição) → `DONE`, ou `EXPIRED` (não apareceu em 24 h) / `FAILED` / `CANCELED`. Processamento a cada 1 min (`startCrmLinks`); não anota enquanto o vínculo foi alterado há menos de 45 s (observação sendo escrita). A ligação é a do mesmo número externo (últimos 8 dígitos) em curso entre o momento em que a extensão a viu e o vínculo/fim (±90 s), preferindo a do próprio ramal/atendente. Áudio espera até 10 min a gravação aparecer; a transcrição vai numa segunda anotação, esperando até `CRM_TRANSCRIPT_WAIT_MIN` (padrão 180).
+
+| Método | Rota | Descrição |
+|---|---|---|
+| GET | `/v1/me/crm` | `{ send, transcript, audio }`: o que a pessoa pode (botão CRM só com `send`) |
+| GET | `/v1/me/crm/lookup?phone=` | `send_to_crm`. `{ phone, contact, cards, panels }` do número (mesmo formato do painel). 30/min |
+| POST | `/v1/me/crm/links` | `send_to_crm`. `{ phone, direction, elapsedS, endedAgoS?, cardId \| newCard: {stepId,title,contactName?}, note?, transcript?, audio?, details?, link? }`. Card novo é criado na hora (com o contato; `contactName` cria o contato se o número não for contato). `elapsedS`/`endedAgoS`: há quantos segundos a ligação começou/terminou (relativo, sem depender do relógio do PC). Resposta `{ id, status, statusText, cardKey, cardTitle, createdCard, note, opts }`. Auditoria `crm_link`. 20/min |
+| GET | `/v1/me/crm/links/:id` | Estado do vínculo (só o próprio) |
+| PATCH | `/v1/me/crm/links/:id` | Só em `PENDING`: `{ note?, transcript?, audio?, endedAgoS? }` (a extensão manda `endedAgoS: 0` ao desligar) |
+| DELETE | `/v1/me/crm/links/:id` | Só em `PENDING`: desvincula (o card criado continua no CRM) |
+
 `PUBLIC_URL` (opcional) fixa o endereço usado nos links; vazio = deduz do pedido.
 
 ## Painel — sessão e acessos (JWT)

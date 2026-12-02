@@ -14,7 +14,7 @@ import { registerAccessRoutes } from './routes-access.js';
 import { startCdrSync } from './cdr-sync.js';
 import { registerCallRoutes } from './routes-calls.js';
 import { registerQueueRoutes } from './routes-queues.js';
-import { registerCrmRoutes } from './routes-crm.js';
+import { registerCrmRoutes, startCrmLinks } from './routes-crm.js';
 import { registerRateLimit, LIMITS } from './rate-limit.js';
 
 const app = Fastify({ logger: true, trustProxy: config.trustProxy });
@@ -119,5 +119,5 @@ app.get('/v1/me', { preHandler: requireAuth() }, async (req) => ({ user: req.use
 
 assertConfig();
 app.listen({ port: config.port, host: config.host })
-  .then(() => { app.log.info(`Comunic.SIP backend em http://${config.host}:${config.port}`); startCdrSync(app.log); })
+  .then(() => { app.log.info(`Comunic.SIP backend em http://${config.host}:${config.port}`); startCdrSync(app.log); startCrmLinks(app.log); })
   .catch((err) => { app.log.error(err); process.exit(1); });

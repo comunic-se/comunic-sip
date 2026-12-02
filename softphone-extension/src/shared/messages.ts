@@ -36,6 +36,8 @@ export interface CallState {
   /** Em modo de transferência assistida (consultando o destino). */
   transferring?: boolean;
   transferTarget?: string;
+  /** Quando a extensão viu a chamada começar (ms, relógio local). Usado no vínculo com o CRM. */
+  seenAt?: number;
 }
 
 export type CallAction =
@@ -112,6 +114,8 @@ export type ToBackground =
   // Filas do próprio atendente (GET/POST /v1/me/queues)
   | { target: 'background'; type: 'MY_QUEUES' }
   | { target: 'background'; type: 'MY_QUEUE_ACTION'; queueId: string; action: QueueAgentAction; reason?: string; autoSeconds?: number }
+  // CRM durante a ligação (GET/POST/PATCH/DELETE /v1/me/crm*)
+  | { target: 'background'; type: 'CRM'; method: 'GET' | 'POST' | 'PATCH' | 'DELETE'; path: string; body?: unknown }
   // content script -> background: token vigente da sessão do Comunic Chat
   | { target: 'background'; type: 'HELENA_SESSION'; token: string; expiresAt?: number }
   // offscreen -> background
@@ -154,4 +158,18 @@ export interface StatusSnapshot {
   status: RegStatus;
   detail?: string;
   callState?: CallState;
+}
+
+/** Vínculo da ligação atual com um card (guardado em chrome.storage.session.crmLink). */
+export interface CrmLinkState {
+  /** Chave da chamada (callId do SDK ou número). */
+  callKey: string;
+  id: string;
+  status: string;
+  statusText?: string;
+  error?: string | null;
+  cardKey?: string | null;
+  cardTitle?: string | null;
+  createdCard?: boolean;
+  note: string;
 }

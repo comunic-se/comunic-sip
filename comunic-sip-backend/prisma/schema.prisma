@@ -275,3 +275,41 @@ model UserVisibility {
   @@id([companyId, helenaUserId])
   @@map("user_visibility")
 }
+
+// Vínculo feito na EXTENSÃO durante a ligação: o atendente escolhe (ou cria) o card e
+// escreve a observação. Quando a chamada entra no CDR, o backend anota no card sozinho;
+// a transcrição da IA do PBX vai numa segunda anotação, quando fica pronta.
+// PENDING (espera a chamada no CDR) -> NOTED (anotado; espera a transcrição) -> DONE
+// ou EXPIRED (a chamada não apareceu) / FAILED / CANCELED (o atendente desvinculou).
+model CrmLink {
+  id          String    @id @default(uuid())
+  companyId   String    @map("company_id")
+  userId      String    @map("user_id")
+  // Claims do JWT de quem vinculou: o escopo é reavaliado na hora de anotar
+  actor       Json
+  extension   String?
+  // Número externo (só dígitos) e sentido vistos pela extensão
+  phone       String
+  direction   String?
+  // Quando a chamada começou e (se já tinha acabado) terminou, no relógio do servidor
+  seenAt      DateTime  @map("seen_at")
+  endedAt     DateTime? @map("ended_at")
+  cardId      String    @map("card_id")
+  cardKey     String?   @map("card_key")
+  cardTitle   String?   @map("card_title")
+  createdCard Boolean   @default(false) @map("created_card")
+  note        String?
+  // { details, transcript, audio, link }
+  opts        Json
+  baseUrl     String    @map("base_url")
+  status      String    @default("PENDING")
+  callId      String?   @map("call_id")
+  error       String?
+  notedAt     DateTime? @map("noted_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  @@index([status, createdAt])
+  @@index([companyId, userId])
+  @@map("crm_link")
+}

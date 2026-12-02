@@ -5,6 +5,7 @@ import type {
   CallAction,
   CallState,
   Contact,
+  CrmLinkState,
   HistoryItem,
   MyQueue,
   MyQueues,
@@ -14,6 +15,7 @@ import type {
 } from '../shared/messages';
 import { DEFAULT_AUDIO, RINGTONES, type AudioSettings, type RingTone } from '../shared/audio';
 import { BUILD_INFO } from '../shared/config';
+import { toDialable, formatBR } from '../shared/phone';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 
@@ -82,7 +84,8 @@ function autoCloseWindow(state: CallState): void {
     sawCall = true;
     clearTimeout(closeTimer);
     closeTimer = undefined;
-  } else if (sawCall && closeTimer === undefined) {
+  } else if (sawCall && closeTimer === undefined && document.getElementById('crm-view')?.hidden !== false) {
+    // Com o CRM aberto a janela fica: quem fecha é o "Fechar"/"Pronto" do CRM.
     closeTimer = setTimeout(() => window.close(), AUTO_CLOSE_MS) as unknown as number;
   }
 }
@@ -331,6 +334,7 @@ function initial(text?: string): string {
 
 // ---------- Telas de chamada ----------
 function renderCall(state: CallState): void {
+  trackCrmCall(state);
   autoCloseWindow(state);
   setHeaderForCall(state);
   if (state.active) dialerMsg.textContent = '';
@@ -973,8 +977,353 @@ $('ct-save').addEventListener('click', async () => {
   await loadContacts();
 });
 
+// ---------- CRM: vincular a ligação a um card ----------
+// Durante a ligação (ou logo depois) o atendente escolhe um card do contato ou cria um
+// novo, e escreve a observação. O backend anota no card sozinho quando a ligação entra
+// no histórico do PBX (dados, observação, áudio) e de novo quando a transcrição fica pronta.
+type CrmCard = { id: string; key: string; title: string; panelTitle: string; stepTitle: string; status: string };
+type CrmPanel = { id: string; title: string; steps: { id: string; title: string }[] };
+type CrmLookup = { phone: string; contact: { id: string; name: string } | null; cards: CrmCard[]; panels: CrmPanel[] };
+type CrmCall = { key: string; number: string; name?: string; direction?: 'inbound' | 'outbound'; seenAt: number; endedAt?: number; active: boolean };
+
+const crmView = $('crm-view');
+const crmBtn = $<HTMLButtonElement>('crm-btn');
+const crmBtnLabel = $('crm-btn-label');
+const crmBack = $<HTMLButtonElement>('crm-back');
+const crmCallEl = $('crm-call');
+const crmContact = $('crm-contact');
+const crmPick = $('crm-pick');
+const crmCards = $('crm-cards');
+const crmNew = $('crm-new');
+const crmPanel = $<HTMLSelectElement>('crm-panel');
+const crmStep = $<HTMLSelectElement>('crm-step');
+const crmTitle = $<HTMLInputElement>('crm-title');
+const crmContactName = $<HTMLInputElement>('crm-contact-name');
+const crmLinked = $('crm-linked');
+const crmNote = $<HTMLTextAreaElement>('crm-note');
+const crmTr = $<HTMLInputElement>('crm-tr');
+const crmAudio = $<HTMLInputElement>('crm-audio');
+const crmMsg = $('crm-msg');
+const crmSave = $<HTMLButtonElement>('crm-save');
+
+let crmCan: { send: boolean; transcript: boolean; audio: boolean } | null = null;
+let crmCall: CrmCall | null = null;
+let crmData: CrmLookup | null = null;
+let crmDataKey = '';
+let crmLink: CrmLinkState | null = null;
+let crmSaveTimer: number | undefined;
+let crmPoll: number | undefined;
+
+const digitsOf = (s?: string) => (s ?? '').replace(/\D/g, '');
+const keyOfCall = (s: CallState) => s.callId || s.number || '';
+const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+const prettyNumber = (n: string) => { const d = toDialable(n); return d ? formatBR(d) : n; };
+
+function crmReq(method: 'GET' | 'POST' | 'PATCH' | 'DELETE', path: string, body?: unknown): Promise<any> {
+  return chrome.runtime.sendMessage({ target: 'background', type: 'CRM', method, path, body })
+    .catch(() => ({ error: 'A extensão não respondeu. Tente de novo.' }));
+}
+
+function setCrmMsg(text: string, ok = false): void {
+  crmMsg.textContent = text;
+  crmMsg.classList.toggle('ok', ok);
+}
+
+const linkedHere = () => !!(crmLink && crmCall && crmLink.callKey === crmCall.key && crmLink.status !== 'CANCELED');
+
+async function storeCrmLink(): Promise<void> {
+  if (crmLink) await chrome.storage.session.set({ crmLink }).catch(() => {});
+  else await chrome.storage.session.remove('crmLink').catch(() => {});
+}
+
+async function loadCrmCan(): Promise<void> {
+  const r = await crmReq('GET', '/v1/me/crm');
+  if (r && typeof r.send === 'boolean') crmCan = r;
+  syncCrmBtn();
+}
+
+/** Botão CRM na tela da chamada: só com permissão e número externo (não em ligação interna). */
+function syncCrmBtn(): void {
+  crmBtn.hidden = !(crmCan?.send && crmCall?.active && digitsOf(crmCall.number).length >= 8);
+  const linked = linkedHere();
+  crmBtn.classList.toggle('linked', linked);
+  crmBtnLabel.textContent = linked ? (crmLink!.cardKey ? `CRM · ${crmLink!.cardKey}` : 'CRM ✓') : 'CRM';
+}
+
+/** Acompanha a chamada (o vínculo continua possível logo depois de desligar). */
+function trackCrmCall(state: CallState): void {
+  if (state.active) {
+    const key = keyOfCall(state);
+    if (!crmCall || crmCall.key !== key) {
+      crmCall = { key, number: state.number ?? '', direction: state.direction, seenAt: state.seenAt ?? Date.now(), active: true };
+      crmData = null;
+      crmView.hidden = true;
+      void restoreCrm(key);
+    }
+    crmCall.active = true;
+    crmCall.endedAt = undefined;
+    if (state.name && state.name !== state.number) crmCall.name = state.name;
+    if (state.number) crmCall.number = state.number;
+    if (state.seenAt) crmCall.seenAt = Math.min(crmCall.seenAt, state.seenAt);
+  } else if (crmCall?.active) {
+    crmCall.active = false;
+    crmCall.endedAt = Date.now();
+    // Observação digitada e ainda não enviada ao vínculo: salva já (a anotação sai em minutos).
+    if (crmSaveTimer) { clearTimeout(crmSaveTimer); void crmAutosave(); }
+  }
+  syncCrmBtn();
+  if (!crmView.hidden) { renderCrmHead(); if (linkedHere()) renderCrmLinked(); }
+}
+
+/** Popup reaberto no meio da ligação: recupera o vínculo e o rascunho da observação. */
+async function restoreCrm(key: string): Promise<void> {
+  const { crmLink: saved, crmDraft } = await chrome.storage.session.get(['crmLink', 'crmDraft']).catch(() => ({} as any));
+  if (crmCall?.key !== key) return;
+  crmLink = saved?.callKey === key ? saved : null;
+  crmNote.value = crmLink?.note ?? (crmDraft?.callKey === key ? String(crmDraft.note ?? '') : '');
+  syncCrmBtn();
+}
+
+function renderCrmHead(): void {
+  if (!crmCall) return;
+  const who = crmCall.name || prettyNumber(crmCall.number);
+  crmCallEl.textContent = `${crmCall.active ? 'Em ligação' : 'Ligação encerrada'} · ${who}`;
+  crmBack.textContent = crmCall.active ? '‹ Voltar à chamada' : 'Fechar';
+}
+
+function openCrm(): void {
+  if (!crmCall) return;
+  crmView.hidden = false;
+  setCrmMsg('');
+  renderCrmHead();
+  $('crm-tr-row').hidden = !crmCan?.transcript;
+  $('crm-audio-row').hidden = !crmCan?.audio;
+  if (linkedHere()) { renderCrmLinked(); void refreshCrmLink(); }
+  else void renderCrmPick();
+}
+
+function closeCrm(): void {
+  crmView.hidden = true;
+  clearInterval(crmPoll);
+  crmPoll = undefined;
+  // Janela própria e a ligação já acabou: fecha como faria sem o CRM aberto.
+  if (STANDALONE && crmCall && !crmCall.active) window.close();
+}
+
+// ----- Escolher o card -----
+async function renderCrmPick(): Promise<void> {
+  crmPick.hidden = false;
+  crmLinked.hidden = true;
+  setCrmEditable(true);
+  crmSave.textContent = 'Vincular ao card';
+  if (!crmCall) return;
+  if (crmData && crmDataKey === crmCall.key) { fillCrmCards(); return; }
+  crmContact.textContent = 'Procurando o contato e os cards…';
+  crmCards.innerHTML = '';
+  crmNew.hidden = true;
+  crmSave.disabled = true;
+  const key = crmCall.key;
+  const r = await crmReq('GET', `/v1/me/crm/lookup?phone=${encodeURIComponent(digitsOf(crmCall.number))}`);
+  if (crmCall?.key !== key) return;
+  if (!r || r.error) { crmContact.textContent = ''; setCrmMsg(r?.error || 'Não consegui consultar o CRM.'); return; }
+  crmData = r as CrmLookup;
+  crmDataKey = key;
+  fillCrmCards();
+}
+
+function fillCrmCards(): void {
+  const d = crmData!;
+  const num = prettyNumber(d.phone);
+  crmContact.innerHTML = d.contact
+    ? `Contato: <b>${esc(d.contact.name || 'sem nome')}</b> · ${esc(num)}`
+    : `Nenhum contato com o número <b>${esc(num)}</b>.`;
+  crmCards.innerHTML = '';
+  const opt = (value: string, html: string, checked: boolean) => {
+    const l = document.createElement('label');
+    l.className = 'crm-opt';
+    l.innerHTML = `<input type="radio" name="crm-card" value="${esc(value)}"${checked ? ' checked' : ''}><span>${html}</span>`;
+    l.querySelector('input')!.addEventListener('change', syncCrmNew);
+    crmCards.appendChild(l);
+  };
+  const st = (s: string) => (s === 'OPEN' ? '' : s === 'WON' ? ' · ganho' : s === 'LOST' ? ' · perdido' : ` · ${s.toLowerCase()}`);
+  d.cards.forEach((c, i) => opt(c.id, `<b>${esc(c.key ? `${c.key} · ` : '')}${esc(c.title)}</b><small>${esc(c.panelTitle)} › ${esc(c.stepTitle)}${esc(st(c.status))}</small>`, i === 0));
+  opt('__new', `<b>Criar card novo</b><small>${d.contact ? 'já com o contato' : 'no painel e etapa que escolher'}</small>`, !d.cards.length);
+
+  // Painel/etapa: lembra a última escolha deste navegador.
+  let last: { panel?: string; step?: string } = {};
+  try { last = JSON.parse(localStorage.getItem('crmLastStep') || '{}'); } catch { /* sem storage */ }
+  crmPanel.innerHTML = d.panels.map((p) => `<option value="${esc(p.id)}">${esc(p.title)}</option>`).join('');
+  if (last.panel && d.panels.some((p) => p.id === last.panel)) crmPanel.value = last.panel;
+  fillCrmSteps(last.step);
+  const who = crmCall?.name || prettyNumber(d.phone);
+  const when = new Date(crmCall?.seenAt ?? Date.now()).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  crmTitle.value = `Ligação ${crmCall?.direction === 'outbound' ? 'para' : 'de'} ${who} · ${when}`;
+  crmContactName.value = crmCall?.name ?? '';
+  crmTr.checked = !!crmCan?.transcript;
+  crmAudio.checked = false;
+  crmSave.disabled = false;
+  syncCrmNew();
+}
+
+function fillCrmSteps(prefer?: string): void {
+  const p = crmData?.panels.find((x) => x.id === crmPanel.value);
+  crmStep.innerHTML = (p?.steps ?? []).map((s) => `<option value="${esc(s.id)}">${esc(s.title)}</option>`).join('');
+  if (prefer && p?.steps.some((s) => s.id === prefer)) crmStep.value = prefer;
+}
+
+const pickedCard = () => (crmCards.querySelector<HTMLInputElement>('input[name="crm-card"]:checked')?.value ?? '');
+
+function syncCrmNew(): void {
+  const isNew = pickedCard() === '__new';
+  crmNew.hidden = !isNew;
+  crmContactName.hidden = !isNew || !!crmData?.contact;
+  if (isNew && !crmData?.panels.length) setCrmMsg('Nenhum painel com etapas no CRM para criar card.');
+}
+
+// ----- Já vinculado -----
+function renderCrmLinked(): void {
+  if (!crmLink) return;
+  crmPick.hidden = true;
+  crmLinked.hidden = false;
+  crmContact.textContent = '';
+  const l = crmLink;
+  $('crm-linked-card').textContent = `${l.createdCard ? 'Card novo criado: ' : 'Vinculado a '}${l.cardKey ? `${l.cardKey} · ` : ''}${l.cardTitle ?? 'card'}`;
+  const pending = l.status === 'PENDING';
+  let text: string;
+  if (pending) {
+    text = crmCall?.active
+      ? 'A anotação entra no card quando a ligação terminar: dados da chamada e a sua observação. Pode continuar escrevendo — salva sozinho.'
+      : 'Ligação encerrada: a anotação entra no card em alguns minutos. Ainda dá para ajustar a observação.';
+  } else if (l.status === 'NOTED') text = 'Anotado no card. O resumo e a transcrição entram quando a IA do PBX terminar.';
+  else if (l.status === 'DONE') text = 'Anotado no card.';
+  else text = `${l.statusText ?? l.status}${l.error ? ` — ${l.error}` : ''}`;
+  if (l.error && (l.status === 'DONE' || l.status === 'NOTED')) text += ` (${l.error})`;
+  $('crm-linked-status').textContent = text;
+  $('crm-unlink').hidden = !pending;
+  setCrmEditable(pending);
+  crmSave.textContent = 'Pronto';
+  crmSave.disabled = false;
+  // Depois de desligar, acompanha até anotar.
+  if (!crmCall?.active && (pending || l.status === 'NOTED') && !crmPoll) {
+    crmPoll = setInterval(() => { if (!crmView.hidden) void refreshCrmLink(); }, 15_000) as unknown as number;
+  }
+}
+
+function setCrmEditable(on: boolean): void {
+  crmNote.readOnly = !on;
+  crmTr.disabled = !on;
+  crmAudio.disabled = !on;
+}
+
+async function refreshCrmLink(): Promise<void> {
+  if (!crmLink) return;
+  const r = await crmReq('GET', `/v1/me/crm/links/${encodeURIComponent(crmLink.id)}`);
+  if (!r || r.error || !crmLink || r.id !== crmLink.id) return;
+  crmLink = { ...crmLink, status: r.status, statusText: r.statusText, error: r.error };
+  await storeCrmLink();
+  if (!crmView.hidden && linkedHere()) renderCrmLinked();
+  syncCrmBtn();
+}
+
+async function crmLinkNow(): Promise<void> {
+  if (!crmCall || !crmData) return;
+  const v = pickedCard();
+  if (!v) { setCrmMsg('Escolha um card.'); return; }
+  const body: Record<string, unknown> = {
+    phone: digitsOf(crmCall.number),
+    direction: crmCall.direction,
+    elapsedS: Math.round((Date.now() - crmCall.seenAt) / 1000),
+    endedAgoS: crmCall.active ? null : Math.round((Date.now() - (crmCall.endedAt ?? Date.now())) / 1000),
+    note: crmNote.value.trim(),
+    details: true, link: true,
+    transcript: !!crmCan?.transcript && crmTr.checked,
+    audio: !!crmCan?.audio && crmAudio.checked,
+  };
+  if (v === '__new') {
+    const stepId = crmStep.value, title = crmTitle.value.trim();
+    if (!stepId || !title) { setCrmMsg('Escolha a etapa e o título do card novo.'); return; }
+    body.newCard = { stepId, title, ...(crmData.contact ? {} : { contactName: crmContactName.value.trim() }) };
+    try { localStorage.setItem('crmLastStep', JSON.stringify({ panel: crmPanel.value, step: stepId })); } catch { /* sem storage */ }
+  } else body.cardId = v;
+
+  crmSave.disabled = true;
+  crmSave.textContent = v === '__new' ? 'Criando o card…' : 'Vinculando…';
+  setCrmMsg('');
+  const key = crmCall.key;
+  const r = await crmReq('POST', '/v1/me/crm/links', body);
+  if (!r || r.error) {
+    setCrmMsg(r?.error || 'Não consegui vincular.');
+    crmSave.disabled = false;
+    crmSave.textContent = 'Vincular ao card';
+    return;
+  }
+  crmLink = { callKey: key, id: r.id, status: r.status, statusText: r.statusText, error: r.error, cardKey: r.cardKey, cardTitle: r.cardTitle, createdCard: r.createdCard, note: r.note ?? '' };
+  await storeCrmLink();
+  chrome.storage.session.remove('crmDraft').catch(() => {});
+  if (crmCall?.key === key) { renderCrmLinked(); setCrmMsg(r.createdCard ? 'Card criado e vinculado.' : 'Vinculado.', true); }
+  syncCrmBtn();
+}
+
+/** Observação/opções mudaram: guarda o rascunho e, se já vinculado, salva no vínculo. */
+function crmChanged(): void {
+  if (!crmCall) return;
+  if (!linkedHere()) {
+    chrome.storage.session.set({ crmDraft: { callKey: crmCall.key, note: crmNote.value } }).catch(() => {});
+    return;
+  }
+  if (crmLink!.status !== 'PENDING') return;
+  clearTimeout(crmSaveTimer);
+  setCrmMsg('');
+  crmSaveTimer = setTimeout(() => void crmAutosave(), 1200) as unknown as number;
+}
+
+async function crmAutosave(): Promise<void> {
+  crmSaveTimer = undefined;
+  if (!crmLink || crmLink.status !== 'PENDING') return;
+  const note = crmNote.value.trim();
+  const r = await crmReq('PATCH', `/v1/me/crm/links/${encodeURIComponent(crmLink.id)}`, {
+    note,
+    ...(crmCan?.transcript ? { transcript: crmTr.checked } : {}),
+    ...(crmCan?.audio ? { audio: crmAudio.checked } : {}),
+  });
+  if (!r || r.error) { setCrmMsg(r?.error || 'Não consegui salvar a observação.'); void refreshCrmLink(); return; }
+  crmLink = { ...crmLink, note, status: r.status, statusText: r.statusText };
+  await storeCrmLink();
+  if (!crmView.hidden) setCrmMsg('Observação salva.', true);
+}
+
+crmBtn.addEventListener('click', openCrm);
+crmBack.addEventListener('click', () => {
+  if (crmSaveTimer) { clearTimeout(crmSaveTimer); void crmAutosave(); }
+  closeCrm();
+});
+crmPanel.addEventListener('change', () => fillCrmSteps());
+crmNote.addEventListener('input', crmChanged);
+crmTr.addEventListener('change', crmChanged);
+crmAudio.addEventListener('change', crmChanged);
+crmSave.addEventListener('click', async () => {
+  if (linkedHere()) {
+    if (crmSaveTimer) { clearTimeout(crmSaveTimer); await crmAutosave(); }
+    closeCrm();
+    return;
+  }
+  await crmLinkNow();
+});
+$('crm-unlink').addEventListener('click', async () => {
+  if (!crmLink) return;
+  const created = crmLink.createdCard;
+  const r = await crmReq('DELETE', `/v1/me/crm/links/${encodeURIComponent(crmLink.id)}`);
+  if (!r || r.error) { setCrmMsg(r?.error || 'Não consegui desvincular.'); void refreshCrmLink(); return; }
+  crmLink = null;
+  await storeCrmLink();
+  syncCrmBtn();
+  await renderCrmPick();
+  setCrmMsg(created ? 'Desvinculado. O card criado continua no CRM.' : 'Desvinculado.', true);
+});
+
 // ---------- Inicialização ----------
 (async () => {
+  void loadCrmCan();
   await loadSettings();
   const snap = (await chrome.runtime.sendMessage({ target: 'background', type: 'GET_STATUS' })) as
     | StatusSnapshot

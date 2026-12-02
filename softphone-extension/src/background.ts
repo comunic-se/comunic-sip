@@ -190,9 +190,39 @@ async function lookupCaller(state: CallState): Promise<void> {
   if (lastCallState.active && callKey(lastCallState) === key) publishCallState(lastCallState);
 }
 
+// ---------- Início da chamada (vínculo com o CRM) ----------
+// O backend acha a ligação no CDR pelo número e pelo horário: guardamos quando ela
+// começou a aparecer aqui (sobrevive à suspensão do service worker via storage.session).
+let callSeen: { key: string; at: number } | null = null;
+
+function withSeenAt(state: CallState): CallState {
+  if (!state.active) return state;
+  const key = callKey(state);
+  if (!callSeen || callSeen.key !== key) {
+    callSeen = { key, at: Date.now() };
+    chrome.storage.session.set({ callSeen }).catch(() => {});
+  }
+  // Se o worker reiniciou no meio da chamada, o início real pode ser o do cronômetro.
+  const at = state.callStartTime ? Math.min(callSeen.at, state.callStartTime) : callSeen.at;
+  return { ...state, seenAt: at };
+}
+chrome.storage.session.get('callSeen').then(({ callSeen: s }) => { if (s && !callSeen) callSeen = s; }).catch(() => {});
+
+/** Ligação terminou: se foi vinculada a um card, avisa o backend do fim (acerta a busca no CDR). */
+async function crmCallEnded(key: string): Promise<void> {
+  const { crmLink } = await chrome.storage.session.get('crmLink');
+  if (!crmLink || crmLink.callKey !== key || crmLink.status !== 'PENDING') return;
+  await backendContacts(`/v1/me/crm/links/${encodeURIComponent(crmLink.id)}`, { method: 'PATCH', body: JSON.stringify({ endedAgoS: 0 }) }).catch(() => null);
+}
+
 /** Estado novo da chamada (vindo do offscreen): nome do contato, badge, notificação e popup. */
 function publishCallState(raw: CallState): void {
-  const state = withContactName(raw);
+  const state = withSeenAt(withContactName(raw));
+  if (!state.active && callSeen) {
+    void crmCallEnded(callSeen.key);
+    callSeen = null;
+    chrome.storage.session.remove('callSeen').catch(() => {});
+  }
   lastCallState = state;
   trackCall(state);
   notifyIncoming(state);
@@ -632,6 +662,15 @@ chrome.runtime.onMessage.addListener((raw: AnyMessage, sender, sendResponse) => 
         }));
         return;
       }
+      case 'CRM': {
+        // Só as rotas do próprio atendente (/v1/me/crm…); nada mais passa por aqui.
+        if (!/^\/v1\/me\/crm(\/|\?|$)/.test(raw.path)) { sendResponse({ error: 'rota não permitida' }); return; }
+        sendResponse(await backendContacts(raw.path, {
+          // Fastify recusa corpo vazio com Content-Type JSON: fora do GET vai pelo menos {}.
+          method: raw.method, ...(raw.method !== 'GET' ? { body: JSON.stringify(raw.body ?? {}) } : {}),
+        }));
+        return;
+      }
       case 'CONTACTS_SEARCH': {
         sendResponse(await searchContacts(raw.query));
         return;
@@ -646,7 +685,7 @@ chrome.runtime.onMessage.addListener((raw: AnyMessage, sender, sendResponse) => 
         if (reg.status !== 'idle' || lastStatus.status === 'idle') {
           lastStatus = { status: reg.status, detail: reg.detail ?? (reg.status === lastStatus.status ? lastStatus.detail : undefined) };
         }
-        if (reg.callState) lastCallState = withContactName(reg.callState);
+        if (reg.callState) lastCallState = withSeenAt(withContactName(reg.callState));
         sendResponse({ ...lastStatus, callState: lastCallState });
         if (reg.status !== 'registered') ensureConnected('popup aberto');
         return;

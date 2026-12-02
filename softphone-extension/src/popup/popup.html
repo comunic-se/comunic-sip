@@ -203,12 +203,55 @@
           </div>
         </div>
         <div class="actions" id="incall-actions">
+          <button id="crm-btn" class="btn btn--ghost crm-btn" title="Vincular esta ligação a um card do CRM" hidden>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4.5v15m6-15v15M3.75 4.5h16.5a.75.75 0 01.75.75v13.5a.75.75 0 01-.75.75H3.75a.75.75 0 01-.75-.75V5.25a.75.75 0 01.75-.75z"/></svg>
+            <span id="crm-btn-label">CRM</span>
+          </button>
           <button id="hangup-btn" class="btn btn--hangup">Desligar</button>
         </div>
         <!-- Modo consulta: concluir ou voltar ao cliente -->
         <div class="actions" id="consult-actions" hidden>
           <button id="cancel-transfer-btn" class="btn btn--ghost">Voltar ao cliente</button>
           <button id="complete-transfer-btn" class="btn btn--call">Concluir</button>
+        </div>
+      </div>
+      <!-- OVERLAY: VINCULAR A LIGAÇÃO A UM CARD DO CRM (durante ou logo depois da ligação) -->
+      <div class="overlay crm" id="crm-view" hidden>
+        <div class="crm-head">
+          <button id="crm-back" class="link-btn">‹ Voltar à chamada</button>
+          <span id="crm-call" class="crm-call"></span>
+        </div>
+        <div id="crm-contact" class="crm-contact"></div>
+
+        <!-- Escolha do card -->
+        <div id="crm-pick" class="crm-pick">
+          <div id="crm-cards" class="crm-cards"></div>
+          <div id="crm-new" class="crm-new" hidden>
+            <div class="crm-row2">
+              <select id="crm-panel" class="field" aria-label="Painel"></select>
+              <select id="crm-step" class="field" aria-label="Etapa"></select>
+            </div>
+            <input id="crm-title" class="field" maxlength="200" placeholder="Título do card" autocomplete="off" />
+            <input id="crm-contact-name" class="field" maxlength="120" placeholder="Nome do contato (opcional, cria o contato)" autocomplete="off" hidden />
+          </div>
+        </div>
+
+        <!-- Já vinculado -->
+        <div id="crm-linked" class="crm-linked" hidden>
+          <div class="crm-linked-top">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12.75l6 6 9-13.5"/></svg>
+            <span id="crm-linked-card"></span>
+          </div>
+          <div id="crm-linked-status" class="crm-linked-status"></div>
+          <button id="crm-unlink" class="link-btn">Trocar de card</button>
+        </div>
+
+        <textarea id="crm-note" class="field field--area crm-note" rows="2" maxlength="2000" placeholder="Observação: o que foi conversado, próximos passos…"></textarea>
+        <label class="check crm-check" id="crm-tr-row"><input type="checkbox" id="crm-tr" /> Resumo e transcrição da IA</label>
+        <label class="check crm-check" id="crm-audio-row"><input type="checkbox" id="crm-audio" /> Anexar o áudio da gravação</label>
+        <p id="crm-msg" class="dial-msg crm-msg"></p>
+        <div class="actions">
+          <button id="crm-save" class="btn btn--primary">Vincular ao card</button>
         </div>
       </div>
     </main>
