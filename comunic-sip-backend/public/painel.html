@@ -51,6 +51,7 @@
   .sidebar{width:236px;flex:0 0 auto;background:#fff;border-right:1px solid var(--border);display:flex;flex-direction:column;padding:16px 12px}
   .side-label{font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:var(--faint);font-weight:700;padding:6px 10px 8px}
   .nav{display:flex;flex-direction:column;gap:2px}
+  .nav-out{margin-top:auto;color:var(--muted)}
   .nav-item{display:flex;align-items:center;gap:11px;padding:9px 11px;border-radius:10px;color:var(--body);font-weight:600;cursor:pointer;border:none;background:transparent;width:100%;text-align:left;font-size:13.5px}
   .nav-item svg{width:20px;height:20px;color:var(--muted)}
   .nav-item:hover{background:var(--line)}
@@ -242,6 +243,7 @@
           <button class="nav-item" data-view="chamadas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6v6h4.5M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>Chamadas</button>
           <button class="nav-item" data-view="empresas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3.75 21h16.5M4.5 3h15M5.25 3v18m13.5-18v18M9 6.75h1.5m-1.5 3h1.5m-1.5 3h1.5m3-6H15m-1.5 3H15m-1.5 3H15M9 21v-3.375c0-.621.504-1.125 1.125-1.125h3.75c.621 0 1.125.504 1.125 1.125V21"/></svg>Empresas</button>
         </nav>
+        <button class="nav-item nav-out" id="nav-out" title="Sair do painel"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M15.75 9V5.25A2.25 2.25 0 0013.5 3h-6a2.25 2.25 0 00-2.25 2.25v13.5A2.25 2.25 0 007.5 21h6a2.25 2.25 0 002.25-2.25V15M12 9l-3 3m0 0l3 3m-3-3h12.75"/></svg>Sair</button>
       </aside>
 
       <main class="main">
@@ -612,9 +614,9 @@ async function showApp(sess){
   ME_DEPTS=(me&&me.deptIds)||[]; GROUPS_OK=false; AGENTS=null; CH_SEL.clear();
   // Menu: só o que a pessoa pode ver
   const show={ramais:'view_extensions',filas:'view_queues',dashboard:'view_dashboard',chamadas:'view_cdr',empresas:'provision_company'};
-  document.querySelectorAll('.nav-item').forEach(it=>{it.style.display=can(show[it.dataset.view])?'':'none';});
+  document.querySelectorAll('#nav .nav-item').forEach(it=>{it.style.display=can(show[it.dataset.view])?'':'none';});
   $('#login').style.display='none'; $('#app').hidden=false;
-  const first=[...document.querySelectorAll('.nav-item')].find(it=>it.style.display!=='none');
+  const first=[...document.querySelectorAll('#nav .nav-item')].find(it=>it.style.display!=='none');
   if(/^#chamada=/.test(location.hash)) openCallFromHash(); else switchView(first?first.dataset.view:'ramais');
 }
 
@@ -643,9 +645,12 @@ function tryExtension(){
 async function tryAuto(){
   $('#loginErr').textContent=''; $('#autoMsg').textContent='Conectando pela extensão…';
   const sess=readSession();
-  if(sess&&sess.token){showApp(sess);return;}
+  if(sess&&sess.token&&sess.emergency){showApp(sess);return;}
   if(sessionStorage.getItem(LOGGED_OUT)){$('#autoMsg').textContent='Você saiu do painel.';return;}
+  // Sessão normal: renova pela extensão a cada abertura (papel/acessos novos valem já);
+  // sem extensão respondendo, segue com a guardada.
   const ext=await tryExtension();
+  if(!(ext&&ext.token)&&sess&&sess.token){showApp(sess);return;}
   if(ext&&ext.token){saveSession(ext);showApp(ext);return;}
   $('#autoMsg').textContent=ext&&ext.error?('Extensão: '+ext.error):'Não consegui falar com a extensão. Verifique se ela está instalada e o Comunic Chat aberto.';
 }
@@ -662,9 +667,10 @@ $('#emg-form').onsubmit=async(ev)=>{
   finally{btn.disabled=false;}
 };
 $('#emg-out').onclick=()=>logout(true);
+$('#nav-out').onclick=()=>logout(true);
 
 function switchView(name){
-  document.querySelectorAll('.nav-item').forEach(x=>x.classList.toggle('active',x.dataset.view===name));
+  document.querySelectorAll('#nav .nav-item').forEach(x=>x.classList.toggle('active',x.dataset.view===name));
   document.querySelectorAll('.view').forEach(s=>{s.hidden=s.dataset.view!==name;});
   $('.main').scrollTop=0;
   if(name==='ramais') loadRamais();
@@ -673,7 +679,7 @@ function switchView(name){
   if(name==='dashboard') loadDashboard();
   if(name==='chamadas') loadChamadas();
 }
-document.querySelectorAll('.nav-item').forEach(it=>it.addEventListener('click',()=>switchView(it.dataset.view)));
+document.querySelectorAll('#nav .nav-item').forEach(it=>it.addEventListener('click',()=>switchView(it.dataset.view)));
 
 /* ---------- Grupos (setores do Comunic Chat) — usados nos filtros de todas as telas ---------- */
 let GROUPS=[], GROUPS_OK=false, ME_DEPTS=[];
