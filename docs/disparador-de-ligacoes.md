@@ -41,10 +41,16 @@ Substitui o **Comunic Shot** (`Disparador de ligações/ComunicShot`, Python loc
    backend. Antes de cada número confere:
    - horário da campanha (fuso do PBX);
    - **ramal Conectado** (sinal de presença da extensão) — sem atendente, não liga;
-   - ramal sem chamada ativa (`call/query?extension=`).
+   - ramal livre por dois sinais do PBX — nenhuma chamada ativa no ramal (`call/query?extension=`)
+     e o agente **livre** na fila do disparador (`queue/agent_status`, `call_status = 1`) —, confirmado
+     em 2 consultas seguidas. Se o PBX não responder, espera (nunca liga na dúvida).
 3. **Discagem:** `call/dial { caller: <fila>, callee: <prefixo+número>, dial_permission: <ramal> }`
    e `call/query` a cada 1 s, com as mesmas regras do Comunic Shot (tempo de toque,
    intervalo, 3 erros seguidos param a campanha, pausar não corta conversa).
+   A conversa só é dada como encerrada quando a chamada some **e** o ramal aparece livre em 3
+   consultas seguidas: ao passar para a fila/ramal o PBX pode trocar a identificação da chamada, e
+   o Comunic Shot/1ª versão daqui concluíam cedo demais (ligava o próximo com o atendente falando,
+   visto no teste de 02/12/2026). Atendente ocupado logo depois da discagem também conta como "atendeu".
 4. **Atendeu:** acha ou cria o contato, cria o card no painel/etapa escolhido (título
    "<nome ou número> · <campanha>") e um vínculo de CRM (`crm_link`) para o processo que já
    existe anotar no card os dados da chamada, o áudio e a transcrição quando a ligação entra

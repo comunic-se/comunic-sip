@@ -21,7 +21,7 @@ import { TZ_MIN } from './routes-calls.js';
 import { helenaToken, resolveCard, HttpError as CrmHttpError } from './routes-crm.js';
 import {
   PbxApiError, ERR_DUPLICATE, callDial, callQuery, callHangup, createQueue, getQueue,
-  findQueueByNumber, findExtensionsByNumber, type PbxCreds, type PbxActiveCall, type PbxCallMember,
+  findQueueByNumber, findExtensionsByNumber, queueAgentStatus, type PbxCreds, type PbxActiveCall, type PbxCallMember,
 } from './yeastar.js';
 
 export class DialerError extends Error {
@@ -33,6 +33,8 @@ const WAIT_MS = 2000;            // consulta enquanto espera ramal/horário
 const APPEAR_GRACE_MS = 5000;    // tempo para a chamada aparecer no call/query
 const MAX_CALL_MS = 4 * 3600_000;
 const MAX_ERRORS_IN_ROW = 3;
+const FREE_CHECKS = 2;           // ramal livre em 2 consultas seguidas antes de discar
+const GONE_CHECKS = 3;           // após atender: chamada sumida e ramal livre em 3 consultas = fim da conversa
 const ANSWERED = new Set(['ANSWER', 'ANSWERED']);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -267,8 +269,35 @@ async function setStatus(id: string, data: Partial<Pick<Campaign, 'status' | 'la
   await prisma.dialCampaign.update({ where: { id }, data }).catch(() => undefined);
 }
 
-/** Espera horário, ramal conectado e ramal livre. false = pausaram/cancelaram. */
-async function waitReady(r: Runner, c: Campaign, creds: PbxCreds): Promise<boolean> {
+/**
+ * Estado do atendente pela fila do disparador (queue/agent_status): 'busy' = em ligação,
+ * tocando ou em espera; 'idle' = livre; null = o PBX não informou.
+ */
+async function agentState(creds: PbxCreds, queueId: number, extension: string): Promise<'idle' | 'busy' | null> {
+  try {
+    const a = (await queueAgentStatus(creds, queueId)).find((x) => String(x.number) === extension);
+    const st = Number(a?.call_status);
+    if ([2, 3, 4, 5].includes(st)) return 'busy';
+    return st === 1 ? 'idle' : null;
+  } catch { return null; }
+}
+
+/**
+ * Ramal ocupado por QUALQUER sinal: chamada ativa no call/query do ramal ou agente não
+ * livre na fila. 'unknown' = o PBX não respondeu nenhum dos dois.
+ */
+async function extState(creds: PbxCreds, queueId: number, extension: string): Promise<'busy' | 'free' | 'unknown'> {
+  const [calls, state] = await Promise.all([
+    callQuery(creds, { extension }).then((l) => l.some(active)).catch(() => null),
+    agentState(creds, queueId, extension),
+  ]);
+  if (calls === true || state === 'busy') return 'busy';
+  return calls === null && state === null ? 'unknown' : 'free';
+}
+
+/** Espera horário, ramal conectado e ramal livre (confirmado 2 vezes seguidas). false = pausaram/cancelaram. */
+async function waitReady(r: Runner, c: Campaign, creds: PbxCreds, queueId: number): Promise<boolean> {
+  let freeChecks = 0;
   while (!r.pause) {
     const fresh = await prisma.dialCampaign.findUnique({ where: { id: c.id }, select: { status: true, hourStart: true, hourEnd: true } });
     if (!fresh || fresh.status !== 'RUNNING') return false;
@@ -277,25 +306,30 @@ async function waitReady(r: Runner, c: Campaign, creds: PbxCreds): Promise<boole
     });
     if (link?.extensionNumber !== c.extension) throw new DialerError(409, `o ramal ${c.extension} não está mais vinculado a este atendente`);
     if (!inHours(fresh)) {
+      freeChecks = 0;
       setPhase(c.id, 'out_of_hours', `Fora do horário. A discagem volta às ${fresh.hourStart}.`);
     } else if (getPresence(c.companyId, c.ownerUserId).status !== 'online') {
+      freeChecks = 0;
       setPhase(c.id, 'waiting_presence', `Esperando o ramal ${c.extension} conectar (extensão aberta com o Comunic Chat).`);
-    } else if ((await callQuery(creds, { extension: c.extension })).some(active)) {
+    } else if ((await extState(creds, queueId, c.extension)) !== 'free') { // na dúvida, espera
+      freeChecks = 0;
       setPhase(c.id, 'waiting_busy', `O ramal ${c.extension} está em ligação. A próxima sai quando ele desligar.`);
-    } else return true;
-    await sleep(WAIT_MS);
+    } else if (++freeChecks >= FREE_CHECKS) {
+      return true;
+    }
+    await sleep(freeChecks ? POLL_MS : WAIT_MS);
   }
   return false;
 }
 
-async function dialOne(r: Runner, c: Campaign, creds: PbxCreds, queueNumber: string, t: Target,
+async function dialOne(r: Runner, c: Campaign, creds: PbxCreds, queue: { number: string; pbxQueueId: number }, t: Target,
   onAnswered: () => void): Promise<DialResult> {
   const dest = `${c.dialPrefix ?? ''}${t.phone}`;
   const started = Date.now();
   setPhase(c.id, 'dialing', 'Discando…');
   let callId: string | null = null;
   try {
-    callId = await callDial(creds, queueNumber, dest, c.extension);
+    callId = await callDial(creds, queue.number, dest, c.extension);
   } catch (e) {
     // Sem resposta (rede): a chamada pode ter saído; segue procurando por ela.
     if (!(e instanceof PbxApiError) || !e.uncertain) {
@@ -304,19 +338,23 @@ async function dialOne(r: Runner, c: Campaign, creds: PbxCreds, queueNumber: str
     }
   }
   setPhase(c.id, 'ringing', 'Chamando o cliente…');
-  let answeredAt: number | null = null, seen = false, lastSeen = started;
+  let answeredAt: number | null = null, seen = false, lastSeen = started, lastActive = started, goneChecks = 0;
+  const answered = () => {
+    if (answeredAt !== null) return;
+    answeredAt = Date.now();
+    setPhase(c.id, 'talking', `Cliente atendeu e foi passado para o ramal ${c.extension}.`);
+    onAnswered();
+  };
   while (Date.now() - started < MAX_CALL_MS) {
     await sleep(POLL_MS);
     const call = await locate(creds, callId, dest).catch(() => null);
     if (call && active(call)) {
-      seen = true; lastSeen = Date.now();
+      seen = true; lastSeen = lastActive = Date.now(); goneChecks = 0;
       callId = call.call_id ?? callId;
       const st = String(externalLeg(call, dest)?.member_status ?? '');
-      if (answeredAt === null && ANSWERED.has(st)) {
-        answeredAt = Date.now();
-        setPhase(c.id, 'talking', `Cliente atendeu e foi passado para o ramal ${c.extension}.`);
-        onAnswered();
-      }
+      // Atendeu: a perna do cliente diz ANSWER, ou a fila já está tocando/falando com o
+      // atendente (ele estava livre antes da discagem, então é esta chamada).
+      if (answeredAt === null && (ANSWERED.has(st) || (await agentState(creds, queue.pbxQueueId, c.extension)) === 'busy')) answered();
       if (answeredAt === null) {
         if (r.pause) { await hangupAll(creds, call); return { status: 'PENDING' }; }
         if (Date.now() - started > c.ringSeconds * 1000) {
@@ -327,8 +365,17 @@ async function dialOne(r: Runner, c: Campaign, creds: PbxCreds, queueNumber: str
       }
       continue;
     }
+    // A chamada sumiu do call/query. Ao passar para a fila/ramal o PBX pode trocar a
+    // identificação dela: antes de concluir, confere se o atendente ainda está ocupado.
+    // O atendente estava livre antes da discagem: ocupado agora = esta chamada chegou nele.
+    const now = await extState(creds, queue.pbxQueueId, c.extension);
+    if (now === 'busy') { answered(); callId = null; lastActive = Date.now(); goneChecks = 0; continue; }
+    if (now === 'unknown' && (answeredAt !== null || Date.now() - started < c.ringSeconds * 1000)) continue; // sem resposta do PBX: não conclui
     if (!seen && Date.now() - lastSeen < APPEAR_GRACE_MS) continue;
-    if (answeredAt !== null) return { status: 'ANSWERED', talk: Math.round((Date.now() - answeredAt) / 1000), answeredAt: new Date(answeredAt), callId };
+    if (answeredAt !== null) {
+      if (++goneChecks < GONE_CHECKS) continue; // livre em consultas seguidas: aí sim acabou
+      return { status: 'ANSWERED', talk: Math.round((lastActive - answeredAt) / 1000), answeredAt: new Date(answeredAt), callId };
+    }
     if (!seen) return { status: 'ERROR', detail: 'a ligação não chegou a ser feita (confira a permissão de saída, a rota e o prefixo)', callId };
     return { status: 'NO_ANSWER', detail: 'Ocupado ou recusou', callId };
   }
@@ -367,7 +414,7 @@ async function run(id: string, r: Runner, log: FastifyBaseLogger): Promise<void>
         logLine(id, 'Lista concluída.', 'ok');
         return;
       }
-      if (!(await waitReady(r, c, ctx.creds))) break;
+      if (!(await waitReady(r, c, ctx.creds, queue.pbxQueueId))) break;
       const t = await nextTarget(id);
       if (!t) continue;
 
@@ -375,7 +422,7 @@ async function run(id: string, r: Runner, log: FastifyBaseLogger): Promise<void>
       live(id).current = { targetId: t.id, phone: t.phone, name: t.name };
       const dialStart = new Date();
       const pending: { card?: Promise<{ cardId: string; cardKey: string | null } | { error: string }> } = {};
-      const res = await dialOne(r, c, ctx.creds, queue.number, t, () => {
+      const res = await dialOne(r, c, ctx.creds, queue, t, () => {
         if (!c.crmStepId) return;
         pending.card = createCard(c, t)
           .then((v) => { const cur = live(id).current; if (cur?.targetId === t.id) cur.cardKey = v.cardKey; return v; })
