@@ -404,7 +404,7 @@
             <div id="du-ext-wrap"></div>
             <div id="du-acc-wrap" hidden>
               <div class="m-sec" style="margin-top:8px">Acessos</div>
-              <div class="hint" style="margin-top:0">"Herda" segue o padrão do papel da pessoa. Ligado/Desligado vale só para esta pessoa.</div>
+              <div class="hint" style="margin-top:0">Ligado ou Desligado vale só para esta pessoa. Desligado tira o acesso por completo, inclusive às próprias chamadas.</div>
               <div class="acc-list" id="du-acc"></div>
               <div class="m-sec" style="margin-top:8px">Grupos visíveis</div>
               <div class="hint" style="margin-top:0">De quais grupos esta pessoa vê chamadas, gravações e dashboard. A pessoa sempre vê as próprias chamadas.</div>
@@ -701,7 +701,6 @@ async function loadAgentFilters(){
 const PERM_LABEL={view_extensions:'Ver ramais',manage_extensions:'Alterar ramais',view_queues:'Ver filas',manage_queues:'Alterar filas',send_to_crm:'Enviar ao CRM',view_dashboard:'Ver dashboard',view_cdr:'Ver chamadas',export_cdr:'Exportar chamadas',play_recording:'Ouvir gravações',download_recording:'Baixar gravações',manage_access:'Conceder acessos'};
 const PROFILE_PT={SUPERADMIN:'Super Administrador',SUPERADMINISTRADOR:'Super Administrador',OWNER:'Proprietário',ADMIN:'Administrador',ADMINISTRADOR:'Administrador',AGENT:'Atendente',ATENDENTE:'Atendente',RESTRICTEDAGENT:'Atendente restrito'};
 const profilePt=(p)=>PROFILE_PT[String(p||'').toUpperCase().replace(/[^A-Z]/g,'')]||p||'';
-const SRC_LABEL={master:'master',role:'padrão do papel',profile:'regra da função',group:'regra do grupo',user:'ajuste individual'};
 let RAM_TAB='users', RAM_USERS=[], RAM_RANGES=[], ACC=null, DU_USER=null;
 let ramSearchTimer;
 $('#ram-search').addEventListener('input',()=>{clearTimeout(ramSearchTimer);ramSearchTimer=setTimeout(renderRamUsers,200);});
@@ -752,14 +751,11 @@ function freeExtensions(current){
     for(let n=a;n<=b;n++){const e=String(n).padStart(r.from.length,'0');if(!used.has(e)||e===current)out.push(e);}}
   return out;
 }
-function triSelect(value,inheritLabel,locked){
-  const cls=value===true?' on':(value===false?' off':'');
-  return '<select class="tri'+cls+'"'+(locked?' disabled title="'+esc(locked)+'"':'')+'>'+
-    '<option value="inherit"'+(value==null?' selected':'')+'>'+esc(inheritLabel)+'</option>'+
-    '<option value="on"'+(value===true?' selected':'')+'>Ligado</option>'+
-    '<option value="off"'+(value===false?' selected':'')+'>Desligado</option></select>';
+function onOffSelect(on,locked){
+  return '<select class="tri '+(on?'on':'off')+'"'+(locked?' disabled title="'+esc(locked)+'"':'')+'>'+
+    '<option value="on"'+(on?' selected':'')+'>Ligado</option>'+
+    '<option value="off"'+(on?'':' selected')+'>Desligado</option></select>';
 }
-const triValue=(v)=>v==='on'?true:(v==='off'?false:null);
 
 function openUserDlg(uid){ DU_USER=uid; renderUserDlg(); $('#dlg-user').showModal(); }
 function renderUserDlg(){
@@ -787,12 +783,12 @@ function renderUserDlg(){
   // Acessos + visibilidade
   $('#du-acc-wrap').hidden=!acc;
   if(!acc) return;
+  // Só Ligado/Desligado: mostra o que vale agora; mudar grava o ajuste da pessoa.
   $('#du-acc').innerHTML=ACC.grantable.map(g=>{const c=acc.perms[g.permission];
-    const inh='Herda: '+(c.inherited.on?'ligado':'desligado')+' ('+SRC_LABEL[c.inherited.source]+')';
-    return '<div class="acc-row" data-perm="'+g.permission+'"><div><div class="nm">'+esc(g.label)+'</div><div class="inh">'+(c.locked?esc(c.locked):(c.explicit?'Ajuste individual · sem ele: '+(c.inherited.on?'ligado':'desligado'):'Valendo: '+(c.on?'ligado':'desligado')+' por '+SRC_LABEL[c.source]))+'</div></div>'+
-      triSelect(c.explicit?c.on:null,c.locked&&c.source==='master'?'Master: total':inh,c.locked)+'</div>';}).join('');
+    return '<div class="acc-row" data-perm="'+g.permission+'"><div><div class="nm">'+esc(g.label)+'</div>'+(c.locked?'<div class="inh">'+esc(c.locked)+'</div>':'')+'</div>'+
+      onOffSelect(c.on,c.locked)+'</div>';}).join('');
   $('#du-acc').querySelectorAll('.acc-row').forEach(row=>{const sel=row.querySelector('select');
-    sel.onchange=()=>saveRule('user',u.userId,row.dataset.perm,triValue(sel.value),sel);});
+    sel.onchange=()=>saveRule('user',u.userId,row.dataset.perm,sel.value==='on',sel);});
   // Grupos visíveis
   const v=acc.visibility, lockedV=v.locked;
   const chosen=new Set(v.departmentIds||[]);

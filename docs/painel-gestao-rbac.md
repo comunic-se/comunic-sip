@@ -69,7 +69,7 @@ Escopos: `all` > `partner` > `company` > `department` > `self`. "—" = sem aces
 Fonte de verdade: `MATRIX` em `src/rbac.ts`.
 
 ## Acessos por usuário (tela Ramais)
-Fica na tela **Ramais**, no botão **Configurar** de cada pessoa: ramal, acessos e grupos visíveis. Os acessos são ajustados **só por usuário**: cada permissão fica em "Herda" (padrão do papel), Ligado ou Desligado.
+Fica na tela **Ramais**, no botão **Configurar** de cada pessoa: ramal, acessos e grupos visíveis. Os acessos são ajustados **só por usuário**: cada permissão aparece como **Ligado** ou **Desligado** (o que vale agora, vindo do papel ou de um ajuste já feito). Mudar grava o ajuste da pessoa. **Desligado tira a permissão por completo**, inclusive sobre as próprias chamadas (ex.: atendente com "Ver chamadas" desligado não vê nem as dele; com "Enviar ao CRM" desligado, o botão CRM some da extensão).
 
 `usuário  >  papel`
 

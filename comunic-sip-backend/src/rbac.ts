@@ -9,7 +9,7 @@
 // Ajustes (tabela access_rule): SÓ POR USUÁRIO, que vence o padrão do papel.
 //   (Regras por grupo e por função existiram até 03/12/2026; as gravadas ficam no banco
 //   mas são ignoradas.) MASTER (SUPER_ADMIN, e PARTNER_ADMIN no seu parceiro) nunca é restringido.
-// - O próprio usuário sempre vê os PRÓPRIOS dados (escopo 'self' não é negado).
+// - Desligado individualmente tira a permissão por completo, até sobre os próprios dados.
 //
 // Visibilidade (tabela user_visibility): grupos cujos dados a pessoa enxerga. Sem registro,
 // vale o padrão do escopo (setor = os setores dela; empresa = todos).
@@ -122,8 +122,8 @@ export function decide(
   if (userRule) { allowed = userRule.allowed; source = 'user'; }
   if (allowed === null) return { scope: byRole, source: 'role', ruleOn: null };
   if (allowed) return { scope: !byRole || RANK.company > RANK[byRole] ? 'company' : byRole, source, ruleOn: true };
-  // Negado: perde o nível empresa; mantém só os próprios dados ('self') ou do setor, se o papel der.
-  return { scope: byRole === 'self' || byRole === 'department' ? byRole : null, source, ruleOn: false };
+  // Desligado tira o acesso por completo (inclusive aos próprios dados).
+  return { scope: null, source, ruleOn: false };
 }
 
 /** Ajustes individuais desta pessoa (só por usuário: grupo/função não valem mais). */
