@@ -192,6 +192,30 @@ export async function registerDialerRoutes(app: FastifyInstance): Promise<void> 
     } catch (e) { return fail(req, reply, e); }
   });
 
+  // Extensão: campanhas no MEU ramal que estão discando ou pausadas no meio (faixa com
+  // Pausar/Continuar) e o número em curso (identificar a chamada e abrir o card).
+  app.get('/v1/me/dialer', { preHandler: requireAuth() }, async (req) => {
+    const user = req.user as PanelToken;
+    const list = await prisma.dialCampaign.findMany({
+      where: { companyId: user.companyId, ownerUserId: user.userId, status: { in: ['RUNNING', 'READY'] } },
+      orderBy: { updatedAt: 'desc' }, take: 10,
+    });
+    const n = await counts(list.map((c) => c.id));
+    const items = list
+      .filter((c) => isRunning(c.id) || (c.startedAt && (n.get(c.id)?.PENDING ?? 0) > 0))
+      .slice(0, 3)
+      .map((c) => {
+        const k = n.get(c.id) ?? { total: 0 };
+        const l = liveState(c.id);
+        return {
+          id: c.id, name: c.name, running: l.running, pausing: l.pausing, phase: l.phase, message: l.message,
+          counts: { total: k.total ?? 0, pending: k.PENDING ?? 0, answered: k.ANSWERED ?? 0 },
+          current: l.current,
+        };
+      });
+    return { items, canRun: !!(await effectiveScope(user, 'run_dialer')) };
+  });
+
   // Campanhas que a pessoa vê (empresa inteira com view/manage; senão as próprias).
   app.get('/v1/dialer/campaigns', { preHandler: requireAuth() }, async (req, reply) => {
     const user = req.user as PanelToken;

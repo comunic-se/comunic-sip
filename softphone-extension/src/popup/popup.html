@@ -29,6 +29,13 @@
       <span id="status-banner-text"></span>
     </div>
 
+    <!-- Disparador de ligações: campanha no meu ramal -->
+    <div class="dz-strip" id="dz-strip" hidden>
+      <span class="dz-dot"></span>
+      <div class="dz-info"><b id="dz-name"></b><span id="dz-text"></span></div>
+      <button id="dz-toggle" class="fq-btn">Pausar</button>
+    </div>
+
     <main>
       <!-- TECLADO -->
       <section class="view" id="view-teclado">
@@ -149,6 +156,7 @@
         <div class="call-band">
           <div class="call-avatar" id="inc-avatar">?</div>
           <span id="inc-number" class="call-number"></span>
+          <span id="inc-dz" class="call-dz" hidden></span>
           <span class="call-sub">Chamada recebida</span>
         </div>
         <div class="actions">
@@ -162,6 +170,7 @@
         <div class="call-band">
           <div class="call-avatar" id="ic-avatar">?</div>
           <span id="ic-number" class="call-number"></span>
+          <span id="ic-dz" class="call-dz" hidden></span>
           <span id="ic-status" class="call-sub"></span>
           <span id="ic-timer" class="timer"></span>
         </div>

@@ -424,6 +424,19 @@ body { font-family: "Inter var", Inter, ui-sans-serif, system-ui, -apple-system,
 .banner svg { width: 18px; height: 18px; flex: 0 0 18px; }
 .banner--error { background: var(--hangup); }
 
+/* Disparador de ligações */
+.dz-strip { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; padding: 6px 10px 6px 14px; background: var(--action-soft); border-bottom: 1px solid var(--border); }
+.dz-dot { width: 8px; height: 8px; border-radius: 999px; background: var(--call-bright); flex: 0 0 8px; }
+.dz-strip--paused .dz-dot { background: var(--amber); }
+.dz-info { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; line-height: 1.25; }
+.dz-info b { font-size: 12px; color: var(--title); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dz-info span { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dz-strip .fq-btn { height: 28px; padding: 0 12px; font-size: 12px; flex: 0 0 auto; }
+.dz-strip:not(.dz-strip--paused) .fq-btn { background: var(--amber); }
+.dz-strip--paused .fq-btn { background: var(--call); }
+body.in-call .dz-strip { display: none; }
+.call-dz { display: inline-block; margin-top: 2px; padding: 2px 10px; border-radius: 999px; background: var(--action-soft); color: var(--action-hover); font-size: 11px; font-weight: 700; }
+
 /* Área central e telas de chamada no cinza da aplicação */
 .view, .overlay { background: var(--app-bg); }
 

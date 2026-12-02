@@ -116,6 +116,8 @@ export type ToBackground =
   | { target: 'background'; type: 'MY_QUEUE_ACTION'; queueId: string; action: QueueAgentAction; reason?: string; autoSeconds?: number }
   // CRM durante a ligação (GET/POST/PATCH/DELETE /v1/me/crm*)
   | { target: 'background'; type: 'CRM'; method: 'GET' | 'POST' | 'PATCH' | 'DELETE'; path: string; body?: unknown }
+  // Disparador de ligações: estado no meu ramal (GET /v1/me/dialer) e Pausar/Continuar
+  | { target: 'background'; type: 'DIALER'; method: 'GET' | 'POST'; path: string }
   // content script -> background: token vigente da sessão do Comunic Chat
   | { target: 'background'; type: 'HELENA_SESSION'; token: string; expiresAt?: number }
   // offscreen -> background
@@ -158,6 +160,21 @@ export interface StatusSnapshot {
   status: RegStatus;
   detail?: string;
   callState?: CallState;
+}
+
+/** Campanha do disparador no ramal da pessoa (GET /v1/me/dialer). */
+export interface DialerCampaign {
+  id: string;
+  name: string;
+  running: boolean;
+  pausing: boolean;
+  phase: string;
+  message: string;
+  counts: { total: number; pending: number; answered: number };
+  current: {
+    targetId: string; phone: string; name: string | null; startedAt: number;
+    cardKey?: string | null; cardTitle?: string | null; linkId?: string | null;
+  } | null;
 }
 
 /** Vínculo da ligação atual com um card (guardado em chrome.storage.session.crmLink). */

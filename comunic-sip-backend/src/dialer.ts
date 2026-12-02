@@ -171,7 +171,11 @@ interface Live {
   phase: Phase;
   message: string;
   since: number;
-  current: { targetId: string; phone: string; name: string | null; cardKey?: string | null } | null;
+  /** Número em curso. linkId/card: vínculo de CRM criado quando o cliente atende (a extensão usa para a observação). */
+  current: {
+    targetId: string; phone: string; name: string | null; startedAt: number;
+    cardKey?: string | null; cardTitle?: string | null; linkId?: string | null;
+  } | null;
   log: { at: number; text: string; kind: 'info' | 'ok' | 'warn' | 'error' }[];
 }
 
@@ -394,13 +398,47 @@ async function dialOne(r: Runner, c: Campaign, creds: PbxCreds, queue: { number:
   return { status: 'ERROR', detail: 'ligação longa demais: o disparador parou de acompanhar', callId };
 }
 
-/** Cria (ou acha) o contato e o card na etapa da campanha. */
-async function createCard(c: Campaign, t: Target): Promise<{ cardId: string; cardKey: string | null }> {
+type CardLink = { cardId: string; cardKey: string | null; cardTitle: string | null; linkId: string | null };
+
+/**
+ * Cliente atendeu: cria (ou acha) o contato, o card na etapa da campanha e o vínculo de CRM
+ * PENDENTE. A extensão mostra o card e grava a observação nesse vínculo durante a ligação;
+ * o processo de vínculos (routes-crm) anota no card dados, áudio e transcrição quando a
+ * ligação entra no CDR.
+ */
+async function createCardLink(c: Campaign, t: Target, dialStart: Date, log: FastifyBaseLogger): Promise<CardLink> {
   const token = await helenaToken(c.companyId);
+  const title = `${t.name || t.phone} · ${c.name}`.slice(0, 200);
   const card = await resolveCard(c.companyId, token, t.phone, {
-    newCard: { stepId: c.crmStepId!, title: `${t.name || t.phone} · ${c.name}`.slice(0, 200), contactName: t.name || t.phone },
+    newCard: { stepId: c.crmStepId!, title, contactName: t.name || t.phone },
   });
-  return { cardId: card.cardId, cardKey: card.cardKey };
+  let linkId: string | null = null;
+  const sb = (c.startedBy ?? {}) as { actor?: Record<string, unknown>; baseUrl?: string };
+  if (sb.actor && sb.baseUrl) {
+    const opts = (c.crmOpts ?? {}) as { details?: boolean; transcript?: boolean; audio?: boolean; link?: boolean };
+    try {
+      const link = await prisma.crmLink.create({
+        data: {
+          companyId: c.companyId, userId: c.ownerUserId, actor: sb.actor as any, extension: c.extension,
+          phone: t.phone, direction: 'outbound', seenAt: dialStart, endedAt: null,
+          cardId: card.cardId, cardKey: card.cardKey, cardTitle: card.cardTitle ?? title, createdCard: true,
+          note: `Campanha "${c.name}" (disparador de ligações).`,
+          opts: { details: opts.details !== false, transcript: !!opts.transcript, audio: !!opts.audio, link: opts.link !== false },
+          baseUrl: sb.baseUrl,
+        },
+      });
+      linkId = link.id;
+    } catch (e) {
+      log.warn({ campaignId: c.id, err: String((e as Error)?.message ?? e) }, 'disparador: falha ao criar vínculo de CRM');
+    }
+  }
+  return { cardId: card.cardId, cardKey: card.cardKey, cardTitle: card.cardTitle ?? title, linkId };
+}
+
+/** Ligação encerrada: marca o fim no vínculo (acerta a busca no CDR). */
+async function endLink(linkId: string | null) {
+  if (!linkId) return;
+  await prisma.crmLink.updateMany({ where: { id: linkId, status: 'PENDING' }, data: { endedAt: new Date() } }).catch(() => undefined);
 }
 
 const errText = (e: unknown) =>
@@ -431,13 +469,17 @@ async function run(id: string, r: Runner, log: FastifyBaseLogger): Promise<void>
       if (!t) continue;
 
       await prisma.dialTarget.update({ where: { id: t.id }, data: { status: 'DIALING', attempts: { increment: 1 }, lastAt: new Date(), detail: null } });
-      live(id).current = { targetId: t.id, phone: t.phone, name: t.name };
       const dialStart = new Date();
-      const pending: { card?: Promise<{ cardId: string; cardKey: string | null } | { error: string }> } = {};
+      live(id).current = { targetId: t.id, phone: t.phone, name: t.name, startedAt: +dialStart };
+      const pending: { card?: Promise<CardLink | { error: string }> } = {};
       const res = await dialOne(r, c, ctx.creds, queue, t, () => {
         if (!c.crmStepId) return;
-        pending.card = createCard(c, t)
-          .then((v) => { const cur = live(id).current; if (cur?.targetId === t.id) cur.cardKey = v.cardKey; return v; })
+        pending.card = createCardLink(c, t, dialStart, log)
+          .then((v) => {
+            const cur = live(id).current;
+            if (cur?.targetId === t.id) Object.assign(cur, { cardKey: v.cardKey, cardTitle: v.cardTitle, linkId: v.linkId });
+            return v;
+          })
           .catch((e) => ({ error: errText(e) }));
       });
       live(id).current = null;
@@ -458,7 +500,7 @@ async function run(id: string, r: Runner, log: FastifyBaseLogger): Promise<void>
             cardId: ok?.cardId ?? null, cardKey: ok?.cardKey ?? null, cardError: cr && 'error' in cr ? cr.error.slice(0, 300) : null,
           },
         });
-        if (ok) await linkCall(c, t, ok, dialStart, log);
+        if (ok) await endLink(ok.linkId);
         const tempo = res.talk >= 60 ? `${Math.floor(res.talk / 60)}min ${res.talk % 60}s` : `${res.talk}s`;
         logLine(id, `${who}: atendeu — conversa de ${tempo}${ok ? ` · card ${ok.cardKey ?? 'criado'}` : ''}.`, 'ok');
         if (cr && 'error' in cr) logLine(id, `${who}: card não criado — ${cr.error}`, 'error');
@@ -494,30 +536,6 @@ async function run(id: string, r: Runner, log: FastifyBaseLogger): Promise<void>
       setPhase(id, 'paused', 'Discagem pausada. Clique em Continuar quando quiser seguir.');
       logLine(id, 'Discagem pausada.');
     }
-  }
-}
-
-/**
- * Vínculo de CRM da ligação atendida: o processo de vínculos (routes-crm) anota no card
- * os dados da chamada, o áudio e a transcrição quando ela entra no CDR.
- */
-async function linkCall(c: Campaign, t: Target, card: { cardId: string; cardKey: string | null }, dialStart: Date, log: FastifyBaseLogger) {
-  const sb = (c.startedBy ?? {}) as { actor?: Record<string, unknown>; baseUrl?: string };
-  if (!sb.actor || !sb.baseUrl) return;
-  const opts = (c.crmOpts ?? {}) as { details?: boolean; transcript?: boolean; audio?: boolean; link?: boolean };
-  try {
-    await prisma.crmLink.create({
-      data: {
-        companyId: c.companyId, userId: c.ownerUserId, actor: sb.actor as any, extension: c.extension,
-        phone: t.phone, direction: 'outbound', seenAt: dialStart, endedAt: new Date(),
-        cardId: card.cardId, cardKey: card.cardKey, cardTitle: `${t.name || t.phone} · ${c.name}`.slice(0, 200), createdCard: true,
-        note: `Disparador de ligações · campanha "${c.name}"`,
-        opts: { details: opts.details !== false, transcript: !!opts.transcript, audio: !!opts.audio, link: opts.link !== false },
-        baseUrl: sb.baseUrl,
-      },
-    });
-  } catch (e) {
-    log.warn({ campaignId: c.id, err: String((e as Error)?.message ?? e) }, 'disparador: falha ao criar vínculo de CRM');
   }
 }
 

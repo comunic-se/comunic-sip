@@ -712,6 +712,14 @@ chrome.runtime.onMessage.addListener((raw: AnyMessage, sender, sendResponse) => 
         }));
         return;
       }
+      case 'DIALER': {
+        // Só o estado do próprio ramal e Pausar/Continuar de uma campanha (o backend confere o dono).
+        const ok = (raw.method === 'GET' && raw.path === '/v1/me/dialer')
+          || (raw.method === 'POST' && /^\/v1\/dialer\/campaigns\/[0-9a-f-]{36}\/(start|pause)$/i.test(raw.path));
+        if (!ok) { sendResponse({ error: 'rota não permitida' }); return; }
+        sendResponse(await backendContacts(raw.path, { method: raw.method, ...(raw.method === 'POST' ? { body: '{}' } : {}) }));
+        return;
+      }
       case 'CONTACTS_SEARCH': {
         sendResponse(await searchContacts(raw.query));
         return;

@@ -6,6 +6,7 @@ import type {
   CallState,
   Contact,
   CrmLinkState,
+  DialerCampaign,
   HistoryItem,
   MyQueue,
   MyQueues,
@@ -334,6 +335,7 @@ function initial(text?: string): string {
 
 // ---------- Telas de chamada ----------
 function renderCall(state: CallState): void {
+  dzOnCall(state);
   trackCrmCall(state);
   autoCloseWindow(state);
   setHeaderForCall(state);
@@ -348,7 +350,8 @@ function renderCall(state: CallState): void {
   incallView.hidden = !active || incoming;
   document.body.classList.toggle('in-call', active);
 
-  const who = state.name || state.number || 'Desconhecido';
+  const who = dzWho(state) || state.name || state.number || 'Desconhecido';
+  dzLabel(state);
 
   if (incoming) {
     incNumber.textContent = who;
@@ -1045,7 +1048,7 @@ async function loadCrmCan(): Promise<void> {
 
 /** Botão CRM na tela da chamada: só com permissão e número externo (não em ligação interna). */
 function syncCrmBtn(): void {
-  crmBtn.hidden = !(crmCan?.send && crmCall?.active && digitsOf(crmCall.number).length >= 8);
+  crmBtn.hidden = !(crmCan?.send && crmCall?.active && (digitsOf(crmCall.number).length >= 8 || linkedHere()));
   const linked = linkedHere();
   crmBtn.classList.toggle('linked', linked);
   crmBtnLabel.textContent = linked ? (crmLink!.cardKey ? `CRM · ${crmLink!.cardKey}` : 'CRM ✓') : 'CRM';
@@ -1066,6 +1069,7 @@ function trackCrmCall(state: CallState): void {
     if (state.name && state.name !== state.number) crmCall.name = state.name;
     if (state.number) crmCall.number = state.number;
     if (state.seenAt) crmCall.seenAt = Math.min(crmCall.seenAt, state.seenAt);
+    dzApplyToCall();
   } else if (crmCall?.active) {
     crmCall.active = false;
     crmCall.endedAt = Date.now();
@@ -1321,6 +1325,133 @@ $('crm-unlink').addEventListener('click', async () => {
   await renderCrmPick();
   setCrmMsg(created ? 'Desvinculado. O card criado continua no CRM.' : 'Desvinculado.', true);
 });
+
+// ---------- Disparador de ligações ----------
+// Faixa com a campanha no meu ramal (Pausar/Continuar) e, na ligação que o disparador fez,
+// "Disparador · campanha" + o CRM já aberto no card criado quando o cliente atendeu.
+const dzStrip = $('dz-strip');
+const dzName = $('dz-name');
+const dzText = $('dz-text');
+const dzToggle = $<HTMLButtonElement>('dz-toggle');
+const DZ_PHASE: Record<string, string> = {
+  connecting: 'Conectando…', waiting_presence: 'Esperando o ramal conectar', waiting_busy: 'Espera você desligar',
+  out_of_hours: 'Fora do horário', dialing: 'Discando', ringing: 'Chamando o cliente', talking: 'Em conversa',
+  interval: 'Próxima em instantes', done: 'Concluída', error: 'Parou com erro', paused: 'Pausada', idle: 'Pausada',
+};
+let dzItems: DialerCampaign[] = [];
+let dzTimer: number | undefined;
+/** Ligação atual reconhecida como do disparador (chave da chamada no popup). */
+let dzMatched: { key: string; campaign: string; name: string | null; phone: string } | null = null;
+let dzAutoOpened = '';
+let dzLastState: CallState = { active: false };
+
+function dzReq(method: 'GET' | 'POST', path: string): Promise<any> {
+  return chrome.runtime.sendMessage({ target: 'background', type: 'DIALER', method, path }).catch(() => null);
+}
+const last8 = (s?: string | null) => digitsOf(s ?? '').slice(-8);
+
+function renderDzStrip(): void {
+  const c = dzItems.find((x) => x.running) ?? dzItems[0];
+  dzStrip.hidden = !c;
+  if (!c) return;
+  dzName.textContent = `Disparador · ${c.name}`;
+  const state = c.running ? (c.pausing ? 'Pausando…' : (DZ_PHASE[c.phase] ?? 'Discando')) : 'Pausada';
+  dzText.textContent = `${state} · ${c.counts.answered} atenderam · ${c.counts.pending} na fila`;
+  dzStrip.title = c.message || '';
+  dzStrip.classList.toggle('dz-strip--paused', !c.running);
+  dzToggle.textContent = c.running ? 'Pausar' : 'Continuar';
+  dzToggle.disabled = c.pausing;
+  dzToggle.dataset.id = c.id;
+  dzToggle.dataset.action = c.running ? 'pause' : 'start';
+}
+
+/** A ligação atual é a que o disparador fez? Pelo número; se o PBX mostrar a fila/ramal no lugar do cliente, pela fase. */
+function dzMatchCall(): void {
+  if (!crmCall?.active) return;
+  const key = crmCall.key;
+  const c = dzItems.find((x) => x.running && x.current);
+  if (!c || !c.current) return;
+  const cur = c.current;
+  if (dzMatched?.key !== key) {
+    const sameNumber = last8(crmCall.number) === last8(cur.phone);
+    const hidden = digitsOf(crmCall.number).length < 8 && ['ringing', 'talking'].includes(c.phase);
+    if (!sameNumber && !hidden) return;
+    dzMatched = { key, campaign: c.name, name: cur.name, phone: cur.phone };
+    chrome.storage.session.set({ dzCall: dzMatched }).catch(() => {});
+    dzApplyToCall();
+    renderCall(dzLastState);
+  }
+  // Card criado (cliente atendeu): vincula a observação a ele e abre o CRM.
+  if (cur.linkId && !(crmLink && crmLink.callKey === key)) {
+    if (!crmNote.value.trim()) crmNote.value = `Campanha "${c.name}" (disparador de ligações).`;
+    crmLink = {
+      callKey: key, id: cur.linkId, status: 'PENDING', statusText: 'esperando a ligação terminar', error: null,
+      cardKey: cur.cardKey ?? null, cardTitle: cur.cardTitle ?? null, createdCard: true, note: crmNote.value.trim(),
+    };
+    void storeCrmLink();
+    chrome.storage.session.remove('crmDraft').catch(() => {});
+    syncCrmBtn();
+    if (dzAutoOpened !== key && crmCan?.send) { dzAutoOpened = key; openCrm(); setCrmMsg('Card criado pelo disparador. Escreva a observação: salva sozinho.', true); }
+    else if (!crmView.hidden) renderCrmLinked();
+  }
+}
+
+/** Número/nome do cliente na chamada do disparador (o PBX pode mostrar a fila no lugar dele). */
+function dzApplyToCall(): void {
+  if (!crmCall || !dzMatched || dzMatched.key !== crmCall.key) return;
+  if (digitsOf(crmCall.number).length < 8) crmCall.number = dzMatched.phone;
+  if (!crmCall.name && dzMatched.name) crmCall.name = dzMatched.name;
+}
+
+/** Rótulo e nome nas telas de chamada. */
+function dzWho(state: CallState): string | null {
+  if (!state.active || !dzMatched || dzMatched.key !== keyOfCall(state)) return null;
+  const numberHidden = digitsOf(state.number).length < 8;
+  if (state.name && state.name !== state.number && !numberHidden) return null;
+  return dzMatched.name || prettyNumber(dzMatched.phone);
+}
+function dzLabel(state: CallState): void {
+  const on = !!(state.active && dzMatched && dzMatched.key === keyOfCall(state));
+  for (const id of ['inc-dz', 'ic-dz']) {
+    const el = $(id);
+    el.hidden = !on;
+    if (on) el.textContent = `Disparador · ${dzMatched!.campaign}`;
+  }
+}
+
+function dzSchedule(): void {
+  clearTimeout(dzTimer);
+  // Rápido enquanto há chamada do disparador sem card ainda (o card nasce segundos depois do "alô").
+  const waiting = !!(dzLastState.active && dzItems.some((x) => x.running) && !(crmLink && crmCall && crmLink.callKey === crmCall.key));
+  dzTimer = setTimeout(() => void dzPoll(), waiting ? 1500 : 5000) as unknown as number;
+}
+
+async function dzPoll(): Promise<void> {
+  const r = await dzReq('GET', '/v1/me/dialer');
+  if (r && Array.isArray(r.items)) dzItems = r.items as DialerCampaign[];
+  renderDzStrip();
+  dzMatchCall();
+  dzSchedule();
+}
+
+/** Chamada mudou (chamado pelo renderCall). */
+function dzOnCall(state: CallState): void {
+  const was = dzLastState.active;
+  dzLastState = state;
+  if (state.active && !was) void dzPoll();
+}
+
+dzToggle.addEventListener('click', async () => {
+  const id = dzToggle.dataset.id, action = dzToggle.dataset.action;
+  if (!id || !action) return;
+  dzToggle.disabled = true;
+  const r = await dzReq('POST', `/v1/dialer/campaigns/${id}/${action}`);
+  if (r?.error) { dzText.textContent = r.error; dzStrip.title = r.error; }
+  await dzPoll();
+});
+
+chrome.storage.session.get('dzCall').then(({ dzCall }) => { if (dzCall && !dzMatched) dzMatched = dzCall; }).catch(() => {});
+void dzPoll();
 
 // ---------- Inicialização ----------
 (async () => {

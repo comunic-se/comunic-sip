@@ -210,6 +210,7 @@ Ver `docs/disparador-de-ligacoes.md`. Acesso: `run_dialer` (campanhas no própri
 
 | Método | Rota | Descrição |
 |---|---|---|
+| GET | `/v1/me/dialer` | Extensão: campanhas no **meu** ramal discando ou pausadas no meio (até 3): `{ items: [{ id, name, running, pausing, phase, message, counts: {total,pending,answered}, current: {phone, name, startedAt, cardKey, cardTitle, linkId} }], canRun }`. `linkId` = vínculo de CRM criado quando o cliente atendeu (a extensão grava a observação nele) |
 | GET | `/v1/dialer/options` | `{ can: {run, view, manage, transcript, audio}, me: {userId, extension, status}, agents: [{userId, name, extension, status}] (só com manage), crm: {panels: [{id,title,steps}], error} }` |
 | GET | `/v1/dialer/campaigns` | Campanhas: da empresa (view/manage) ou as próprias. `?mine=1` força as próprias. Cada item com `counts` (`total, pending, dialing, answered, noAnswer, error, interrupted`) e `running` |
 | POST | `/v1/dialer/campaigns` | `{ name, ownerUserId?, text?, ringSeconds? (10–120, padrão 30), intervalSec? (0–600, 3), hourStart?, hourEnd? ("HH:MM", fuso do PBX), dialPrefix?, crm?: {stepId, transcript?, audio?} \| null }`. `ownerUserId` de outra pessoa exige `manage_dialer`; o dono precisa ter ramal. `text` = lista colada/CSV. Resposta com `added: {added, repeated, ignored}` |

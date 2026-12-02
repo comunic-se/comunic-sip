@@ -70,6 +70,7 @@ Cada mensagem leva um `target` (`background`, `offscreen` ou `popup`).
 | `MY_QUEUES` | popup → background | Filas em que o atendente é agente e o estado dele (`GET /v1/me/queues`) |
 | `MY_QUEUE_ACTION` | popup → background | Entrar/sair (dinâmico) ou pausar/retomar numa fila (`POST /v1/me/queues/:id`) |
 | `SHOW_CALL` | background → popup | A interface já estava aberta quando chegou click-to-call/chamada: sai dos Ajustes e mostra a chamada |
+| `DIALER` | popup → background | Disparador: `GET /v1/me/dialer` (faixa da campanha e número em curso) e `POST /v1/dialer/campaigns/:id/start\|pause` |
 | `PANEL_SESSION` (externa) | painel → background | O painel pede uma sessão; o background abre `/v1/panel/session` com a sessão captada |
 
 ### O que fica guardado

@@ -89,8 +89,10 @@ Criar card exige que a empresa tenha o token permanente do Comunic Chat. Auditor
 
 1. **Backend + painel** (este passo): campanhas, motor, card no CRM para quem atendeu,
    relatório e exportação, tela "Disparador" no painel.
-2. **Extensão:** identificar a chamada do disparador ("Disparador · Nome"), abrir o CRM já
-   com o card criado para a observação, pausar/continuar pela extensão.
+2. **Extensão** (feito, 0.2.11): faixa com a campanha e Pausar/Continuar; a chamada do disparador
+   aparece como "Disparador · campanha" com o nome da lista; o CRM abre sozinho no card criado
+   (o vínculo de CRM nasce quando o cliente atende) e a observação salva sozinha. Rota
+   `GET /v1/me/dialer` (campanhas no meu ramal e o número em curso).
 3. **Extras:** agendamento, lista a partir de contatos do Comunic Chat por etiqueta,
    eventos do PBX em tempo real no lugar da consulta a cada 1 s.
 
