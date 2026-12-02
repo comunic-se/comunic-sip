@@ -405,6 +405,7 @@
             <div id="du-acc-wrap" hidden>
               <div class="m-sec" style="margin-top:8px">Acessos</div>
               <div class="hint" style="margin-top:0">Ligado ou Desligado vale só para esta pessoa. Desligado tira o acesso por completo, inclusive às próprias chamadas.</div>
+              <div class="acc-list" id="du-master" hidden></div>
               <div class="acc-list" id="du-acc"></div>
               <div class="m-sec" style="margin-top:8px">Grupos visíveis</div>
               <div class="hint" style="margin-top:0">De quais grupos esta pessoa vê chamadas, gravações e dashboard. A pessoa sempre vê as próprias chamadas.</div>
@@ -783,6 +784,21 @@ function renderUserDlg(){
   // Acessos + visibilidade
   $('#du-acc-wrap').hidden=!acc;
   if(!acc) return;
+  // Acesso total (master): só quem é SUPER_ADMIN vê e muda. Vale no próximo login da pessoa.
+  const isSuper=acc.role==='SUPER_ADMIN', showMaster=ACC.canGrantMaster&&!acc.self&&acc.role!=='PARTNER_ADMIN';
+  $('#du-master').hidden=!showMaster;
+  if(showMaster){
+    $('#du-master').innerHTML='<div class="acc-row"><div><div class="nm">Acesso total (master)</div><div class="inh">Tudo, em todas as empresas, sem restrição. Vale no próximo login da pessoa (Sair e entrar de novo).</div></div>'+onOffSelect(isSuper,null)+'</div>';
+    const sel=$('#du-master select');
+    sel.onchange=async()=>{
+      const on=sel.value==='on';
+      if(on&&!confirm('Dar acesso total (master) a '+(u.name||'esta pessoa')+'? Ela passa a ver e alterar tudo, em todas as empresas.')){sel.value='off';return;}
+      sel.disabled=true; $('#du-msg').textContent='';
+      try{await api('/v1/panel/access/master/'+encodeURIComponent(u.userId),{method:'PUT',body:JSON.stringify({on})});await loadAccess();renderRamUsers();renderUserDlg();
+        $('#du-msg').style.color='var(--green)';$('#du-msg').textContent=on?'Acesso total concedido. Vale quando a pessoa sair e entrar de novo.':'Acesso total retirado.';}
+      catch(e){$('#du-msg').style.color='';$('#du-msg').textContent=e.message;sel.disabled=false;}
+    };
+  }
   // Só Ligado/Desligado: mostra o que vale agora; mudar grava o ajuste da pessoa.
   $('#du-acc').innerHTML=ACC.grantable.map(g=>{const c=acc.perms[g.permission];
     return '<div class="acc-row" data-perm="'+g.permission+'"><div><div class="nm">'+esc(g.label)+'</div>'+(c.locked?'<div class="inh">'+esc(c.locked)+'</div>':'')+'</div>'+

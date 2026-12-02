@@ -176,6 +176,8 @@ export async function registerAccessRoutes(app: FastifyInstance): Promise<void> 
 
     return {
       master: ctx.master,
+      // Só um SUPER_ADMIN (ex.: login de emergência) dá ou tira o "Acesso total" de alguém.
+      canGrantMaster: user.role === 'SUPER_ADMIN',
       grantable: GRANTABLE.map((p) => ({ permission: p, label: LABELS[p] ?? p, masterOnly: MASTER_ONLY.includes(p) && !ctx.master })),
       groups: groups.map((g) => ({
         ...g, members: agents.filter((a) => a.departments.some((d) => d.departmentId === g.id)).length,
@@ -267,6 +269,36 @@ export async function registerAccessRoutes(app: FastifyInstance): Promise<void> 
         companyId: ctx.companyId, actor: user.userId,
         action: b.value === null ? 'access_rule_inherit' : b.value ? 'access_rule_allow' : 'access_rule_deny',
         payload: { subjectType, subjectId, label, permission: perm },
+      },
+    });
+    return { ok: true };
+  });
+
+  // Acesso total (papel de plataforma SUPER_ADMIN) para uma pessoa da empresa, pela tela
+  // Configurar: usa o ID que o próprio Comunic Chat informa (o mesmo do login dela).
+  // Só SUPER_ADMIN concede/retira; ninguém mexe em si mesmo. Vale no próximo login da pessoa.
+  app.put('/v1/panel/access/master/:userId', { preHandler: requireAuth('manage_access') }, async (req, reply) => {
+    const user = req.user as PanelToken;
+    if (user.role !== 'SUPER_ADMIN') return reply.code(403).send({ error: 'só um master (Super Admin da plataforma) concede acesso total' });
+    const b = (req.body ?? {}) as { companyId?: string; on?: boolean };
+    const ctx = await accessContext(user, b.companyId);
+    if (!ctx) return reply.code(403).send({ error: 'fora do seu escopo' });
+    const targetId = String((req.params as any).userId ?? '');
+    if (targetId === user.userId) return reply.code(400).send({ error: 'você não pode alterar o seu próprio acesso' });
+    const ca = await companyAgents(ctx.companyId);
+    if ('error' in ca) return reply.code(ca.code).send({ error: ca.error });
+    const agent = ca.agents.find((a) => a.userId === targetId);
+    if (!agent) return reply.code(404).send({ error: 'usuário não encontrado nesta empresa' });
+    if (b.on) {
+      const has = await prisma.platformRole.findFirst({ where: { helenaUserId: targetId, role: 'SUPER_ADMIN' } });
+      if (!has) await prisma.platformRole.create({ data: { helenaUserId: targetId, role: 'SUPER_ADMIN', createdBy: user.userId } });
+    } else {
+      await prisma.platformRole.deleteMany({ where: { helenaUserId: targetId, role: 'SUPER_ADMIN' } });
+    }
+    await prisma.auditLog.create({
+      data: {
+        companyId: ctx.companyId, actor: user.userId, action: b.on ? 'platform_role_add' : 'platform_role_remove',
+        payload: { helenaUserId: targetId, name: agent.name ?? null, role: 'SUPER_ADMIN', via: 'panel' },
       },
     });
     return { ok: true };

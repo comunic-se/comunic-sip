@@ -75,6 +75,7 @@ Fica na tela **Ramais**, no botão **Configurar** de cada pessoa: ramal, acessos
 
 - As abas **Grupos** e **Funções** (regras por setor e por perfil do Comunic Chat) foram retiradas em 03/12/2026. As regras gravadas antes continuam na tabela `access_rule`, mas o backend as ignora, e a rota de acessos aceita só `subjectType: "user"`.
 - Administradores da empresa só são ajustados pelo master.
+- **Acesso total (master):** no "Configurar" da pessoa, só quem é SUPER_ADMIN (ex.: login de emergência) vê a opção. Ligar dá o papel de plataforma SUPER_ADMIN (tudo, em todas as empresas) com o ID que o próprio Comunic Chat informa; vale no próximo login da pessoa. Rota `PUT /v1/panel/access/master/:userId { on }`, auditada (`platform_role_add`/`platform_role_remove`). O script `papel-plataforma.mjs` continua valendo.
 
 **Grupos visíveis** (tabela `user_visibility`): de quais grupos a pessoa vê chamadas, gravações e dashboard. Padrão = os grupos dela no Comunic Chat (setor) ou a empresa toda (quem tem escopo empresa). Ajustado, substitui o padrão (ex.: supervisora do Comercial vê Comercial + Financeiro). As próprias chamadas aparecem sempre.
 

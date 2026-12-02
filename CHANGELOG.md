@@ -5,6 +5,7 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 ## [Não lançado]
 
 ### Alterado
+- **Painel: "Acesso total (master)" no Configurar da pessoa.** Quem entra como SUPER_ADMIN (ex.: login de emergência) liga/desliga o acesso total de alguém da empresa direto na tela, sem precisar do ID nem de script. Vale no próximo login da pessoa. Auditado.
 - **Painel: acessos só Ligado/Desligado.** No "Configurar" de cada pessoa saiu a opção "Herda": cada permissão mostra o que vale agora (Ligado ou Desligado) e mudar grava o ajuste. Desligado agora tira o acesso por completo; antes o atendente com a permissão desligada ainda via as próprias chamadas pelo padrão do papel.
 - **Painel: acessos só por usuário.** Saíram as abas **Grupos** e **Funções** da tela Ramais; os acessos são ajustados no "Configurar" de cada pessoa (Herda = padrão do papel, Ligado, Desligado). Regras antigas por grupo/função ficam no banco mas deixam de valer; `PUT /v1/panel/access/rule` aceita só `subjectType: "user"`. Grupos visíveis e filtros por grupo continuam.
 
