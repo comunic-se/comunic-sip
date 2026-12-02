@@ -216,6 +216,13 @@ export const isRunning = (id: string) => runners.has(id);
 const legs = (c: PbxActiveCall | null | undefined): [string, PbxCallMember][] =>
   (c?.members ?? []).flatMap((m) => Object.entries(m ?? {}).map(([t, d]) => [t, d ?? {}] as [string, PbxCallMember]));
 const active = (c: PbxActiveCall | null | undefined) => legs(c).some(([, d]) => d.member_status !== 'BYE');
+/**
+ * O PRÓPRIO ramal está nesta chamada? Só a perna dele conta: uma ligação que passou pelo
+ * ramal e foi transferida/puxada por outro continua ativa no call/query do ramal, mas a
+ * perna dele fica BYE (visto no PBX em 02/12/2026: 4004 BYE, 4003 ANSWER).
+ */
+const extOnCall = (c: PbxActiveCall | null | undefined, ext: string) =>
+  legs(c).some(([t, d]) => t === 'extension' && String(d.number ?? '') === ext && d.member_status !== 'BYE');
 const digits = (s: unknown) => String(s ?? '').replace(/\D/g, '');
 
 /** Perna externa da chamada (a do cliente). `strict`: só se o destino bater (últimos 8 dígitos). */
@@ -286,18 +293,21 @@ async function agentState(creds: PbxCreds, queueId: number, extension: string): 
  * Ramal ocupado por QUALQUER sinal: chamada ativa no call/query do ramal ou agente não
  * livre na fila. 'unknown' = o PBX não respondeu nenhum dos dois.
  */
-async function extState(creds: PbxCreds, queueId: number, extension: string): Promise<'busy' | 'free' | 'unknown'> {
+async function extState(creds: PbxCreds, queueId: number, extension: string): Promise<{ state: 'busy' | 'free' | 'unknown'; why: string }> {
   const [calls, state] = await Promise.all([
-    callQuery(creds, { extension }).then((l) => l.some(active)).catch(() => null),
+    callQuery(creds, { extension }).then((l) => l.some((c) => extOnCall(c, extension))).catch(() => null),
     agentState(creds, queueId, extension),
   ]);
-  if (calls === true || state === 'busy') return 'busy';
-  return calls === null && state === null ? 'unknown' : 'free';
+  if (calls === true) return { state: 'busy', why: 'o PBX mostra uma ligação ativa no ramal' };
+  if (state === 'busy') return { state: 'busy', why: 'a fila do disparador mostra o atendente ocupado' };
+  if (calls === null && state === null) return { state: 'unknown', why: 'o PBX não respondeu à consulta do ramal' };
+  return { state: 'free', why: '' };
 }
 
 /** Espera horário, ramal conectado e ramal livre (confirmado 2 vezes seguidas). false = pausaram/cancelaram. */
 async function waitReady(r: Runner, c: Campaign, creds: PbxCreds, queueId: number): Promise<boolean> {
   let freeChecks = 0;
+  let st: Awaited<ReturnType<typeof extState>>;
   while (!r.pause) {
     const fresh = await prisma.dialCampaign.findUnique({ where: { id: c.id }, select: { status: true, hourStart: true, hourEnd: true } });
     if (!fresh || fresh.status !== 'RUNNING') return false;
@@ -311,9 +321,11 @@ async function waitReady(r: Runner, c: Campaign, creds: PbxCreds, queueId: numbe
     } else if (getPresence(c.companyId, c.ownerUserId).status !== 'online') {
       freeChecks = 0;
       setPhase(c.id, 'waiting_presence', `Esperando o ramal ${c.extension} conectar (extensão aberta com o Comunic Chat).`);
-    } else if ((await extState(creds, queueId, c.extension)) !== 'free') { // na dúvida, espera
+    } else if ((st = await extState(creds, queueId, c.extension)).state !== 'free') { // na dúvida, espera
       freeChecks = 0;
-      setPhase(c.id, 'waiting_busy', `O ramal ${c.extension} está em ligação. A próxima sai quando ele desligar.`);
+      setPhase(c.id, 'waiting_busy', st.state === 'busy'
+        ? `O ramal ${c.extension} está em ligação (${st.why}). A próxima sai quando ele desligar.`
+        : `Esperando: ${st.why}. Tento de novo em instantes.`);
     } else if (++freeChecks >= FREE_CHECKS) {
       return true;
     }
@@ -368,7 +380,7 @@ async function dialOne(r: Runner, c: Campaign, creds: PbxCreds, queue: { number:
     // A chamada sumiu do call/query. Ao passar para a fila/ramal o PBX pode trocar a
     // identificação dela: antes de concluir, confere se o atendente ainda está ocupado.
     // O atendente estava livre antes da discagem: ocupado agora = esta chamada chegou nele.
-    const now = await extState(creds, queue.pbxQueueId, c.extension);
+    const now = (await extState(creds, queue.pbxQueueId, c.extension)).state;
     if (now === 'busy') { answered(); callId = null; lastActive = Date.now(); goneChecks = 0; continue; }
     if (now === 'unknown' && (answeredAt !== null || Date.now() - started < c.ringSeconds * 1000)) continue; // sem resposta do PBX: não conclui
     if (!seen && Date.now() - lastSeen < APPEAR_GRACE_MS) continue;

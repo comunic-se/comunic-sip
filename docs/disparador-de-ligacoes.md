@@ -41,7 +41,7 @@ Substitui o **Comunic Shot** (`Disparador de ligações/ComunicShot`, Python loc
    backend. Antes de cada número confere:
    - horário da campanha (fuso do PBX);
    - **ramal Conectado** (sinal de presença da extensão) — sem atendente, não liga;
-   - ramal livre por dois sinais do PBX — nenhuma chamada ativa no ramal (`call/query?extension=`)
+   - ramal livre por dois sinais do PBX — a perna do próprio ramal não está em nenhuma chamada ativa (`call/query?extension=`; uma ligação transferida para outro ramal continua ativa, mas a perna do ramal fica `BYE`)
      e o agente **livre** na fila do disparador (`queue/agent_status`, `call_status = 1`) —, confirmado
      em 2 consultas seguidas. Se o PBX não responder, espera (nunca liga na dúvida).
 3. **Discagem:** `call/dial { caller: <fila>, callee: <prefixo+número>, dial_permission: <ramal> }`
