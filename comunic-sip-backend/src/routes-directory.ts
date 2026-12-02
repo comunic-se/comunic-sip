@@ -18,7 +18,9 @@ export async function registerDirectoryRoutes(app: FastifyInstance): Promise<voi
       where: { companyId_helenaUserId: { companyId: user.companyId, helenaUserId: user.userId } },
     });
     setPresence(user.companyId, user.userId, status, link?.extensionNumber);
-    return { ok: true };
+    // Ramal vinculado agora: a extensão compara com o que está registrado e troca/desconecta
+    // sozinha quando o vínculo muda no painel.
+    return { ok: true, extension: link?.extensionNumber ?? null };
   });
 
   app.get('/v1/directory', { preHandler: requireAuth() }, async (req, reply) => {

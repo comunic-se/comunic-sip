@@ -407,6 +407,13 @@ async function ensureConnected(reason: string, force = false): Promise<void> {
     }
     if (!r.ok) {
       console.log('[Comunic.SIP][watchdog] backend recusou:', r.status, r.text);
+      if (r.status === 404) {
+        // Sem ramal vinculado: não fica registrado no ramal antigo; tenta de novo a cada minuto
+        // (quando o administrador vincular um ramal, conecta sozinho).
+        failStreak = 1;
+        await disconnectUnlinked();
+        return;
+      }
       if (reg.status !== 'registered') {
         lastStatus = { status: 'failed', detail: r.status === 401 ? 'Sessão do Comunic Chat expirada — atualize a página' : `Backend ${r.status}` };
         broadcastToPopup({ target: 'popup', type: 'STATUS', ...lastStatus });
@@ -479,7 +486,38 @@ async function reportPresence(status: 'online' | 'offline', force = false): Prom
   if (!force && status === lastPresence && status === 'offline') return; // offline não precisa repetir
   const r = await backendContacts('/v1/presence', { method: 'POST', body: JSON.stringify({ status }) }).catch(() => null);
   if (r && !r.error) lastPresence = status;
+  if (r && !r.error && 'extension' in r) void followLinkedExtension(r.extension ?? null);
 }
+
+// ---------- Ramal trocado/desvinculado no painel ----------
+// O aviso de presença (a cada minuto) devolve o ramal vinculado agora. Diferente do
+// registrado: reconecta no novo; sem ramal: desconecta. Nunca no meio de uma ligação
+// (o próximo aviso, depois que ela terminar, aplica a mudança).
+async function followLinkedExtension(linked: string | null): Promise<void> {
+  const { extension: current } = await chrome.storage.local.get('extension');
+  if ((linked ?? '') === String(current ?? '')) return;
+  const reg = await regSnapshot();
+  if (reg.busy) return;
+  if (linked) {
+    console.log('[Comunic.SIP][ramal] vínculo mudou no painel:', current, '→', linked);
+    await ensureConnected('ramal alterado no painel', true);
+    return;
+  }
+  console.log('[Comunic.SIP][ramal] ramal desvinculado no painel:', current);
+  await disconnectUnlinked();
+}
+
+/** Sem ramal vinculado: derruba o registro SIP e mostra o aviso. */
+async function disconnectUnlinked(): Promise<void> {
+  await chrome.storage.local.remove(['extension', 'signature', 'signExpiresAt']).catch(() => {});
+  chrome.alarms.clear(RENEW_ALARM).catch(() => {});
+  if (await chrome.offscreen.hasDocument?.()) await chrome.offscreen.closeDocument().catch(() => {});
+  lastPresence = null;
+  void reportPresence('offline', true);
+  lastStatus = { status: 'failed', detail: UNLINKED_MSG };
+  broadcastToPopup({ target: 'popup', type: 'STATUS', ...lastStatus });
+}
+const UNLINKED_MSG = 'Nenhum ramal vinculado a você — fale com o administrador';
 
 /** Pergunta ao offscreen (quem mantém o registro) e avisa o backend. */
 async function presenceTick(): Promise<void> {

@@ -5,6 +5,7 @@ Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/).
 ## [Não lançado]
 
 ### Alterado
+- **Extensão: segue o ramal vinculado no painel** (0.2.10). Trocar o ramal de alguém em Ramais → Configurar faz a extensão dessa pessoa reconectar no ramal novo em até 1 minuto (o aviso de presença `POST /v1/presence` agora devolve o ramal vinculado). Desvincular desconecta o ramal e mostra "Nenhum ramal vinculado a você"; ao vincular de novo, conecta sozinho. Nunca no meio de uma ligação: a troca acontece quando ela termina.
 - **Painel: sessão renovada a cada abertura e botão Sair.** Ao abrir/recarregar, o painel pede a sessão de novo à extensão, então papel e acessos alterados valem na hora (antes reaproveitava a sessão guardada por até 12 h). Sem extensão respondendo, usa a guardada. Botão **Sair** no fim do menu lateral.
 - **Painel: "Acesso total (master)" no Configurar da pessoa.** Quem entra como SUPER_ADMIN (ex.: login de emergência) liga/desliga o acesso total de alguém da empresa direto na tela, sem precisar do ID nem de script. Vale no próximo login da pessoa. Auditado.
 - **Painel: acessos só Ligado/Desligado.** No "Configurar" de cada pessoa saiu a opção "Herda": cada permissão mostra o que vale agora (Ligado ou Desligado) e mudar grava o ajuste. Desligado agora tira o acesso por completo; antes o atendente com a permissão desligada ainda via as próprias chamadas pelo padrão do papel.
