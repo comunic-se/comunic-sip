@@ -28,7 +28,7 @@ import type { Permission } from './rbac.js';
 import {
   PbxApiError, describeDuplicate, openapiGet,
   findExtensionsByNumber, getExtensionById, listMohPlaylists,
-  queryQueues, getQueue, findQueueByNumber, createQueue, updateQueue, deleteQueue,
+  queryQueues, getQueue, updateQueue, deleteQueue,
   queueAgentStatus, queueCallStatus, listPauseReasons, queueAgentLogin, queueAgentPause, queuePerformance,
   RING_STRATEGIES, MAX_WAIT_LIMIT,
   type PbxCreds, type PbxQueue, type PbxQueueAgent, type QueueAgentRef, type RingStrategy,
@@ -317,23 +317,41 @@ function refs(numbers: string[], ids: Map<string, number>, current?: PbxQueueAge
   });
 }
 
-/** Filas do PBX cujo número está no bloco da empresa e que ninguém vinculou ainda. */
-async function unlinkedQueues(ctx: Ctx): Promise<PbxQueue[]> {
-  const linked = new Set([
-    ...(await prisma.queueLink.findMany({ where: { pbxId: ctx.pbxId }, select: { pbxQueueId: true } })).map((l) => l.pbxQueueId),
-    // Filas do disparador (uma por ramal) são do sistema: não aparecem para importar.
-    ...(await prisma.dialerQueue.findMany({ where: { pbxId: ctx.pbxId }, select: { pbxQueueId: true } })).map((l) => l.pbxQueueId),
-  ]);
-  const out: PbxQueue[] = [];
-  for (let page = 1; page <= 20; page++) {
-    const r = await openapiGet(ctx.creds, 'v1.0/queue/list', { page, page_size: 100 });
+const QUEUE_PAGE = 50;
+
+/**
+ * Filas do PBX cujo número está no bloco da empresa e que ninguém vinculou ainda, e as do
+ * bloco que ficam de fora por serem do disparador (para a tela explicar por que não aparecem).
+ * Pagina pelo total_number do PBX: o PBX pode devolver menos itens por página do que o pedido,
+ * e parar na primeira página "curta" escondia as filas do fim do bloco (ex.: 4098).
+ */
+async function unlinkedQueues(ctx: Ctx): Promise<{ items: PbxQueue[]; dialer: { number: string; name: string; extension: string }[] }> {
+  const linked = new Set((await prisma.queueLink.findMany({ where: { pbxId: ctx.pbxId }, select: { pbxQueueId: true } })).map((l) => l.pbxQueueId));
+  // Filas do disparador (uma por ramal) são do sistema: não aparecem para importar.
+  const dialer = new Map((await prisma.dialerQueue.findMany({ where: { pbxId: ctx.pbxId }, select: { pbxQueueId: true, extension: true } }))
+    .map((d) => [d.pbxQueueId, d.extension]));
+  const items: PbxQueue[] = [];
+  const hidden: { number: string; name: string; extension: string }[] = [];
+  const seen = new Set<number>();
+  for (let page = 1; page <= 200; page++) {
+    const r = await openapiGet(ctx.creds, 'v1.0/queue/list', { page, page_size: QUEUE_PAGE });
     const list: PbxQueue[] = Array.isArray(r.data) ? r.data : Array.isArray(r.queue_list) ? r.queue_list : [];
+    let fresh = 0;
     for (const q of list) {
-      if (!linked.has(Number(q.id)) && extInRanges(String(q.number), ctx.ranges)) out.push(q);
+      const id = Number(q.id);
+      if (seen.has(id)) continue;
+      seen.add(id); fresh++;
+      if (linked.has(id) || !extInRanges(String(q.number), ctx.ranges)) continue;
+      const ext = dialer.get(id);
+      if (ext !== undefined) hidden.push({ number: String(q.number), name: q.name, extension: ext });
+      else items.push(q);
     }
-    if (list.length < 100) break;
+    const total = Number(r.total_number);
+    const done = Number.isFinite(total) && total > 0 ? seen.size >= total : list.length < QUEUE_PAGE;
+    if (!list.length || !fresh || done) break;
   }
-  return out.sort((a, b) => String(a.number).localeCompare(String(b.number)));
+  const byNum = (a: { number: unknown }, b: { number: unknown }) => String(a.number).localeCompare(String(b.number));
+  return { items: items.sort(byNum), dialer: hidden.sort(byNum) };
 }
 
 async function audit(companyId: string, actor: string, action: string, payload: Record<string, unknown>) {
@@ -636,7 +654,8 @@ export async function registerQueueRoutes(app: FastifyInstance): Promise<void> {
   app.get('/v1/panel/queues/unlinked', { preHandler: requireAuth('manage_queues') }, async (req, reply) => {
     try {
       const ctx = await context(req.user as PanelToken, (req.query as any).companyId, 'manage_queues');
-      return { items: (await unlinkedQueues(ctx)).map((q) => ({ pbxQueueId: Number(q.id), number: String(q.number), name: q.name })) };
+      const r = await unlinkedQueues(ctx);
+      return { items: r.items.map((q) => ({ pbxQueueId: Number(q.id), number: String(q.number), name: q.name })), dialer: r.dialer };
     } catch (e) { return fail(req, reply, e); }
   });
 
@@ -658,60 +677,6 @@ export async function registerQueueRoutes(app: FastifyInstance): Promise<void> {
       });
       await audit(ctx.companyId, user.userId, 'queue_import', { number: q.number, name: q.name, pbxQueueId: id });
       return queueOut(ctx, link, q, await linksOf(ctx.companyId), new Map());
-    } catch (e) { return fail(req, reply, e); }
-  });
-
-  // Cria a fila no PBX e vincula à empresa.
-  app.post('/v1/panel/queues', { preHandler: requireAuth('manage_queues') }, async (req, reply) => {
-    const user = req.user as PanelToken;
-    const b = (req.body ?? {}) as any;
-    try {
-      const ctx = await context(user, b.companyId, 'manage_queues');
-      const input = parseInput(b, true);
-      const number = input.number!;
-      if (!extInRanges(number, ctx.ranges)) throw new HttpError(400, `número ${number} fora do bloco de números da empresa`);
-      if (await prisma.queueLink.findFirst({ where: { pbxId: ctx.pbxId, queueNumber: number } })) {
-        throw new HttpError(409, `a fila ${number} já existe no painel`);
-      }
-      const ids = await resolveAgents(ctx, input);
-      const failure = await resolveFailure(ctx, input.failure ?? { type: 'end_call' });
-      const body: Record<string, unknown> = {
-        number,
-        name: input.name,
-        max_wait_time: 0,
-        ...(await optionsBody(ctx, input)),
-        ...failure,
-        static_agent_list: refs(input.staticAgents ?? [], ids),
-        dynamic_agent_list: refs(input.dynamicAgents ?? [], ids),
-        manager_list: refs(input.managers ?? [], ids, undefined, false),
-      };
-
-      let pbxQueueId: number;
-      try {
-        pbxQueueId = await createQueue(ctx.creds, body);
-      } catch (e) {
-        // Sem resposta: o PBX pode ter criado. Só assume a fila se for a nossa (mesmo nome).
-        if (!(e instanceof PbxApiError) || !e.uncertain) throw e;
-        const found = await findQueueByNumber(ctx.creds, number);
-        if (!found || found.name !== input.name) throw new HttpError(502, 'o PBX não respondeu; confira a lista antes de tentar de novo');
-        pbxQueueId = Number(found.id);
-      }
-
-      let link;
-      try {
-        link = await prisma.queueLink.create({
-          data: { companyId: ctx.companyId, pbxId: ctx.pbxId, pbxQueueId, queueNumber: number, name: input.name!, createdBy: user.userId },
-        });
-      } catch (e) {
-        // Não deixa fila órfã no PBX se o vínculo não foi gravado.
-        await deleteQueue(ctx.creds, pbxQueueId).catch(() => undefined);
-        throw e;
-      }
-      const { number: _n, ...rest } = input;
-      await audit(ctx.companyId, user.userId, 'queue_create', {
-        number, ...rest, failure: input.failure ?? { type: 'end_call' },
-      });
-      return queueOut(ctx, link, (await getQueue(ctx.creds, pbxQueueId)) ?? undefined, await linksOf(ctx.companyId), new Map());
     } catch (e) { return fail(req, reply, e); }
   });
 

@@ -288,7 +288,6 @@
             <div class="row-actions">
               <div class="tabs" id="fq-tabs"><button class="tab" data-tab="live">Ao vivo</button><button class="tab" data-tab="report">Relatórios</button><button class="tab active" data-tab="config">Configuração</button></div>
               <button class="btn ghost" id="fq-import" hidden>Importar do PBX</button>
-              <button class="btn" id="fq-new" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 4.5v15m7.5-7.5h-15"/></svg>Nova fila</button>
             </div></div>
           <div id="fq-pane-live" hidden>
             <div class="toolbar"><span class="muted" id="fq-live-at" style="font-size:12.5px"></span><div class="spacer"></div>
@@ -961,7 +960,6 @@ const STRATEGIES=[
 const stratLabel=(s)=>(STRATEGIES.find(x=>x[0]===s)||[s,s||'—'])[1];
 let FQ={items:[],extensions:[],ranges:[],canManage:false}, EDIT_Q=null, DQ_STATIC=[];
 $('#fq-search').addEventListener('input',renderFilas);
-$('#fq-new').onclick=()=>openQueue(null);
 $('#fq-import').onclick=openImport;
 $('#dq-strategy').innerHTML=STRATEGIES.map(s=>'<option value="'+s[0]+'">'+esc(s[1])+'</option>').join('');
 $('#dq-strategy').onchange=()=>{$('#dq-strategy-hint').textContent=(STRATEGIES.find(s=>s[0]===$('#dq-strategy').value)||[])[2]||'';};
@@ -986,7 +984,7 @@ function renderFilas(){
   const has=(l,q)=>(l||[]).some(a=>a.number.includes(q)||(a.name||'').toLowerCase().includes(q));
   const list=FQ.items.filter(x=>!q||x.number.includes(q)||(x.name||'').toLowerCase().includes(q)||has(x.staticAgents,q)||has(x.dynamicAgents,q)||has(x.managers,q));
   const rows=$('#fq-rows');
-  if(!list.length){rows.innerHTML=empty(cols,FQ.items.length?'Nenhuma fila encontrada.':'Nenhuma fila no painel.'+(FQ.canManage?' Crie uma nova ou importe as que já existem no PBX.':''));return;}
+  if(!list.length){rows.innerHTML=empty(cols,FQ.items.length?'Nenhuma fila encontrada.':'Nenhuma fila no painel.'+(FQ.canManage?' Importe as que já existem no PBX.':''));return;}
   rows.innerHTML='';
   for(const x of list){
     const tr=document.createElement('tr');
@@ -1125,7 +1123,9 @@ async function openImport(){
   $('#qi-msg').textContent=''; $('#qi-list').innerHTML='<span class="muted">Consultando o PBX…</span>'; $('#dlg-qimport').showModal();
   try{
     const r=await api('/v1/panel/queues/unlinked');
-    if(!r.items.length){$('#qi-list').innerHTML='<span class="muted">Nenhuma fila do bloco da empresa fora do painel.</span>';return;}
+    const dz=(r.dialer||[]).map(d=>esc(d.number)+' ('+esc(d.name)+')').join(', ');
+    const dzNote=dz?'<div class="hint">Fora da lista por serem do disparador de ligações (uma por ramal, gerenciada pelo sistema): '+dz+'.</div>':'';
+    if(!r.items.length){$('#qi-list').innerHTML='<span class="muted">Nenhuma fila do bloco da empresa fora do painel.</span>'+dzNote;return;}
     $('#qi-list').innerHTML='';
     for(const q of r.items){
       const row=document.createElement('div'); row.className='acc-row';
@@ -1136,6 +1136,7 @@ async function openImport(){
         catch(e){b.disabled=false;$('#qi-msg').textContent=e.message;}};
       $('#qi-list').appendChild(row);
     }
+    if(dzNote) $('#qi-list').insertAdjacentHTML('beforeend',dzNote);
   }catch(e){$('#qi-list').innerHTML='';$('#qi-msg').textContent=e.message;}
 }
 
@@ -1146,7 +1147,7 @@ function setFqTab(tab){
   FQ_TAB=tab;
   document.querySelectorAll('#fq-tabs .tab').forEach(t=>t.classList.toggle('active',t.dataset.tab===tab));
   $('#fq-pane-live').hidden=tab!=='live'; $('#fq-pane-config').hidden=tab!=='config'; $('#fq-pane-report').hidden=tab!=='report';
-  $('#fq-new').hidden=tab!=='config'||!FQ.canManage; $('#fq-import').hidden=tab!=='config'||!FQ.canManage;
+  $('#fq-import').hidden=tab!=='config'||!FQ.canManage;
   $('#fq-msg').textContent='';
   if(tab==='live') loadLive(true);
   if(tab==='report'){ if(!$('#fr-from').value) setReportRange('7'); else loadReport(); }
