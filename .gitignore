@@ -8,3 +8,7 @@ build/
 !.env.example
 backups/
 release/
+
+# Fora do repositório: Comunic Shot antigo (tem segredo do PBX em dados/) e saídas de testes locais
+Disparador de ligações/
+Claude outputs/
