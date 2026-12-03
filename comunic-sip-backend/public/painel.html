@@ -217,6 +217,25 @@
   .live-card table td{padding:7px 8px} .live-card table th{padding:8px}
   .live-card .act{height:28px;padding:0 10px;font-size:12px}
   .live-wait{font-size:12.5px;margin-top:8px;color:var(--body)} .live-wait b{font-variant-numeric:tabular-nums}
+  /* ESMAECIDO: o recurso existe, mas não está habilitado (para a empresa ou para o usuário) */
+  .locked{opacity:.42;filter:grayscale(1);cursor:not-allowed!important}
+  .locked *{pointer-events:none}
+  label.switch.locked input+.trk{background:#cbd5e1} label.switch.locked input:checked+.trk{background:var(--blue)}
+  .nav-item.off{opacity:.5} .nav-item.off .lock-ic{margin-left:auto;width:14px;height:14px;color:var(--faint)}
+  .lock-ic{display:inline-flex} .lock-ic svg{width:100%;height:100%}
+  .toast{position:fixed;left:50%;top:16px;transform:translateX(-50%);z-index:80;background:var(--ink);color:#fff;border-radius:10px;padding:9px 14px;font-size:13px;box-shadow:0 10px 24px rgba(15,23,42,.25);max-width:min(520px,calc(100vw - 32px))}
+  .lk-view{max-width:560px;margin:40px auto}
+  .lk-list{list-style:none;padding:0;margin:14px 0 0;display:grid;gap:6px;text-align:left}
+  .lk-list li{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--body);opacity:.55}
+  .lk-list li .lock-ic{width:13px;height:13px;color:var(--faint)}
+  .acc-mod{font-size:11.5px;font-weight:700;color:var(--ink);margin-top:10px;padding:6px 0 2px;border-bottom:1px solid var(--border)}
+  .acc-row.child .nm{padding-left:14px;position:relative} .acc-row.child .nm::before{content:"";position:absolute;left:3px;top:4px;width:6px;height:6px;border-left:1.5px solid var(--faint);border-bottom:1.5px solid var(--faint)}
+  .adj{display:inline-block;width:7px;height:7px;border-radius:999px;background:var(--blue);margin-left:6px;vertical-align:middle}
+  .reset-link{font-size:11.5px;color:var(--blue);cursor:pointer;margin-left:6px;text-decoration:none}
+  .acc-legend2{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--muted)}
+  .acc-legend2 span{display:inline-flex;align-items:center;gap:6px}
+  .mini-trk{display:inline-block;width:24px;height:14px;border-radius:999px;background:#cbd5e1;position:relative} .mini-trk::after{content:"";position:absolute;top:2px;left:2px;width:10px;height:10px;border-radius:999px;background:#fff}
+  .mini-trk.on{background:var(--blue)} .mini-trk.on::after{left:12px} .mini-trk.lk{opacity:.42}
   .readonly-note{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);background:var(--line);border-radius:999px;padding:3px 10px;margin-left:8px;vertical-align:middle}
 </style>
 </head>
@@ -262,6 +281,8 @@
           <span><b>Sessão de emergência</b> · SUPER_ADMIN · expira em 1 h</span>
           <a class="link" id="emg-out">Sair</a>
         </div>
+        <!-- MÓDULO NÃO HABILITADO: o cliente vê que existe, esmaecido -->
+        <section class="view" data-view="bloqueado" hidden><div class="lk-view card"><div class="empty-state" id="lk-box"></div></div></section>
         <!-- RAMAIS (ramal + acessos por usuário) -->
         <section class="view" data-view="ramais">
           <div class="page-head"><div><h1 class="page-title">Ramais</h1><div class="page-sub" id="ram-sub">Ramal e acessos de cada pessoa</div></div></div>
@@ -336,7 +357,7 @@
               <div class="card chart-card"><div class="chart-title">Chamadas por dia</div><div class="chart" id="db-day"></div></div>
               <div class="card chart-card"><div class="chart-title">Chamadas por hora do dia</div><div class="chart" id="db-hour"></div></div>
             </div>
-            <div class="card" style="margin-top:16px">
+            <div class="card" style="margin-top:16px" id="db-users-card">
               <div class="chart-title" style="padding:14px 14px 0">Por atendente</div>
               <table><thead><tr><th>Atendente</th><th class="num">Total</th><th class="num">Atendidas</th><th class="num">Perdidas</th><th class="num">Tempo em conversa</th></tr></thead><tbody id="db-users"></tbody></table>
             </div>
@@ -448,7 +469,8 @@
             <div id="du-ext-wrap"></div>
             <div id="du-acc-wrap" hidden>
               <div class="m-sec" style="margin-top:8px">Acessos</div>
-              <div class="hint" style="margin-top:0">Ligado ou Desligado vale só para esta pessoa. Desligado tira o acesso por completo, inclusive às próprias chamadas.</div>
+              <div class="hint" style="margin-top:0">Vale só para esta pessoa. Desabilitado tira o acesso por completo, inclusive às próprias chamadas. Recursos que a empresa não contratou aparecem esmaecidos.</div>
+              <div class="acc-legend2"><span><i class="mini-trk on"></i>Habilitado</span><span><i class="mini-trk"></i>Desabilitado</span><span><i class="mini-trk lk"></i>Não disponível</span><span><i class="adj" style="margin:0"></i>Ajustado (diferente do padrão da função)</span></div>
               <div class="acc-list" id="du-master" hidden></div>
               <div class="acc-list" id="du-acc"></div>
               <div class="m-sec" style="margin-top:8px">Grupos visíveis</div>
@@ -544,10 +566,10 @@
             </div>
             <div class="m-sec">O que enviar na anotação</div>
             <div class="crm-what">
-              <label><input type="checkbox" class="chk" id="dcr-details" checked> Dados da chamada (data, números, atendente, status, duração)</label>
-              <label><input type="checkbox" class="chk" id="dcr-tr"> Resumo e transcrição <span class="u-sub" id="dcr-tr-hint"></span></label>
-              <label><input type="checkbox" class="chk" id="dcr-audio"> Áudio da gravação (anexo) <span class="u-sub" id="dcr-audio-hint"></span></label>
-              <label><input type="checkbox" class="chk" id="dcr-link" checked> Link para abrir a chamada no painel</label>
+              <label class="switch"><input type="checkbox" id="dcr-details" checked><span class="trk"></span>Dados da chamada (data, números, atendente, status, duração)</label>
+              <label class="switch" id="dcr-tr-wrap"><input type="checkbox" id="dcr-tr"><span class="trk"></span>Resumo e transcrição <span class="u-sub" id="dcr-tr-hint"></span></label>
+              <label class="switch" id="dcr-audio-wrap"><input type="checkbox" id="dcr-audio"><span class="trk"></span>Áudio da gravação (anexo) <span class="u-sub" id="dcr-audio-hint"></span></label>
+              <label class="switch"><input type="checkbox" id="dcr-link" checked><span class="trk"></span>Link para abrir a chamada no painel</label>
             </div>
             <div><label class="lbl" for="dcr-note">Observação (opcional)</label><textarea class="field" id="dcr-note" rows="2" maxlength="2000" style="height:auto"></textarea></div>
             <div class="hint">A anotação aparece no card do Comunic Chat. O áudio é copiado para o Comunic Chat na hora (o link usado para isso expira em minutos). Cada envio fica na auditoria.</div>
@@ -597,6 +619,13 @@
           <div class="m-foot"><label class="switch" style="margin-right:auto"><input type="checkbox" id="dc-active" checked><span class="trk"></span>Ativa</label><button class="btn ghost" data-close>Cancelar</button><button class="btn" id="dc-save">Salvar</button></div>
         </dialog>
 
+        <!-- Modal: funcionalidades da empresa (o que ela contratou) -->
+        <dialog class="modal wide" id="dlg-feat">
+          <div class="m-head"><div><div class="m-title" id="df-title">Funcionalidades</div><div class="u-sub">Desabilitado aqui, ninguém da empresa usa, seja qual for a permissão. Os usuários veem o recurso esmaecido.</div></div><button class="m-close" data-close>×</button></div>
+          <div class="m-body"><div class="acc-list" id="df-list"></div><div class="err" id="df-msg"></div></div>
+          <div class="m-foot"><button class="btn ghost" data-close>Fechar</button></div>
+        </dialog>
+
         <!-- Modal: PBX -->
         <dialog class="modal" id="dlg-pbx">
           <div class="m-head"><div class="m-title" id="dp-title">Novo PBX</div><button class="m-close" data-close>×</button></div>
@@ -644,8 +673,8 @@
               <div><label class="lbl" for="dzc-step">Etapa</label><select class="field" id="dzc-step"></select></div>
             </div>
             <div class="crm-what" id="dzc-crm-what">
-              <label id="dzc-tr-wrap"><input type="checkbox" class="chk" id="dzc-tr" checked> Anotar no card o resumo e a transcrição da IA (quando ficarem prontos)</label>
-              <label id="dzc-au-wrap"><input type="checkbox" class="chk" id="dzc-au"> Anexar o áudio da ligação no card</label>
+              <label class="switch" id="dzc-tr-wrap"><input type="checkbox" id="dzc-tr" checked><span class="trk"></span>Anotar no card o resumo e a transcrição da IA (quando ficarem prontos)</label>
+              <label class="switch" id="dzc-au-wrap"><input type="checkbox" id="dzc-au"><span class="trk"></span>Anexar o áudio da ligação no card</label>
             </div>
             <div class="hint" id="dzc-crm-hint">O card leva o contato (criado com o nome da lista, se o número ainda não for contato). Dados da ligação e link "Abrir no painel" entram no card quando ela aparece no histórico do PBX.</div>
             <div class="err" id="dzc-msg"></div>
@@ -663,6 +692,7 @@
           </div>
           <div class="m-foot"><button class="btn ghost" data-close>Cancelar</button><button class="btn" id="dza-save">Adicionar</button></div>
         </dialog>
+        <div class="toast" id="toast" hidden></div>
       </main>
     </div>
   </div>
@@ -671,8 +701,29 @@
 const KEY='comunicsip_session';
 // ID fixo da extensão Comunic.Chat (chave "key" do manifest). ?ext= só para testes com outro build.
 const EXT_ID=(/^[a-p]{32}$/.test(new URLSearchParams(location.search).get('ext')||'')&&new URLSearchParams(location.search).get('ext'))||'gihpjglehjmbghdfodgoekdpfkigamci';
-let JWT=null, ROLE=null, PERMS={};
+let JWT=null, ROLE=null, PERMS={}, FEATS=null, FEATURE_OF={}, FEATURE_DEFS=[];
 const can=(p)=>!!PERMS[p];
+/* ---------- Esmaecer o que existe mas não está habilitado ---------- */
+const LOCK_SVG='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z"/></svg>';
+const WHY_COMPANY='Recurso não habilitado para a sua empresa. Fale com o seu gestor para contratar.';
+const WHY_USER='Não habilitado para o seu usuário. Peça ao administrador da empresa.';
+const companyOff=(p)=>{const f=FEATURE_OF[p];return !!(FEATS&&f&&FEATS[f]===false);};
+const why=(...ps)=>ps.some(companyOff)?WHY_COMPANY:WHY_USER;
+// Mostra o elemento sempre; sem permissão ele fica esmaecido e o clique só explica o motivo.
+function gate(el,ok,reason){
+  if(!el) return; el.hidden=false;
+  if(el.dataset.t0===undefined) el.dataset.t0=el.getAttribute('title')||'';
+  el.classList.toggle('locked',!ok);
+  if(ok){ delete el.dataset.why; el.title=el.dataset.t0; } else { el.dataset.why=reason||WHY_USER; el.title=el.dataset.why; }
+  el.querySelectorAll('input').forEach(i=>{ if(!ok){ i.dataset.lk='1'; i.disabled=true; } else if(i.dataset.lk){ delete i.dataset.lk; i.disabled=false; } });
+}
+// Para botões montados em HTML: vai no fim do atributo class (fecha as aspas).
+const lk=(ok,reason)=>ok?'"':' locked" data-why="'+esc(reason||WHY_USER)+'" title="'+esc(reason||WHY_USER)+'"';
+let TOAST_T=null;
+function toast(m){const t=$('#toast');t.textContent=m;t.hidden=false;clearTimeout(TOAST_T);TOAST_T=setTimeout(()=>{t.hidden=true;},3200);}
+document.addEventListener('click',(e)=>{const l=e.target.closest&&e.target.closest('.locked');if(!l)return;e.preventDefault();e.stopImmediatePropagation();toast(l.dataset.why||WHY_USER);},true);
+// Interruptor: azul com bolinha branca = habilitado; cinza = desabilitado. locked = motivo de não poder mexer.
+function swHtml(on,locked,sm){return '<label class="switch'+(sm?' sm':'')+(locked?' locked" data-why="'+esc(locked)+'" title="'+esc(locked)+'"':'"')+'><input type="checkbox"'+(on?' checked':'')+(locked?' disabled':'')+'><span class="trk"></span></label>';}
 const $=(s)=>document.querySelector(s);
 const esc=(s)=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const PHONE='<svg viewBox="0 0 24 24" fill="currentColor"><path d="M1.5 4.5a3 3 0 013-3h1.372c.86 0 1.61.586 1.819 1.42l1.105 4.423a1.875 1.875 0 01-.694 1.955l-1.293.97c-.135.101-.164.249-.126.352a11.285 11.285 0 006.697 6.697c.103.038.25.009.352-.126l.97-1.293a1.875 1.875 0 011.955-.694l4.423 1.105c.834.209 1.42.959 1.42 1.82V19.5a3 3 0 01-3 3h-2.25C8.552 22.5 1.5 15.448 1.5 6.75V4.5z"/></svg>';
@@ -695,17 +746,22 @@ function logout(explicit){
 async function showApp(sess){
   JWT=sess.token; ROLE=sess.role;
   let me=null;
-  try{ me=await api('/v1/panel/me'); PERMS=me.permissions||{}; ROLE=me.role; }
+  try{ me=await api('/v1/panel/me'); PERMS=me.permissions||{}; ROLE=me.role; FEATS=me.features||null; FEATURE_OF=me.featureOf||{}; FEATURE_DEFS=me.featureDefs||[]; }
   catch(e){ if(!JWT) return; PERMS={}; }
   $('#emg-banner').hidden=!(me?me.emergency:sess.emergency);
   $('#ram-sub').innerHTML=esc('Ramal e acessos de cada pessoa — '+sess.company.name)+(can('manage_extensions')||can('manage_access')?'':'<span class="readonly-note">Somente visualização</span>');
   ME_DEPTS=(me&&me.deptIds)||[]; GROUPS_OK=false; AGENTS=null; CH_SEL.clear();
-  // Menu: só o que a pessoa pode ver
-  const show={ramais:'view_extensions',filas:'view_queues',dashboard:'view_dashboard',chamadas:'view_cdr',empresas:'provision_company'};
-  const ok=(v)=>v==='disparador'?(can('run_dialer')||can('view_dialer')||can('manage_dialer')):can(show[v]);
-  document.querySelectorAll('#nav .nav-item').forEach(it=>{it.style.display=ok(it.dataset.view)?'':'none';});
+  // Menu: todos os módulos aparecem; o que não está habilitado fica esmaecido com cadeado.
+  // Empresas é gestão da plataforma: só aparece para o master.
+  document.querySelectorAll('#nav .nav-item').forEach(it=>{
+    const v=it.dataset.view, ok=moduleOk(v);
+    it.style.display=v==='empresas'&&!ok?'none':'';
+    it.classList.toggle('off',!ok);
+    it.querySelector('.lock-ic')?.remove();
+    if(!ok){ it.insertAdjacentHTML('beforeend','<span class="lock-ic">'+LOCK_SVG+'</span>'); it.title=why(...MODULE_PERMS[v]); } else it.title='';
+  });
   $('#login').style.display='none'; $('#app').hidden=false;
-  const first=[...document.querySelectorAll('#nav .nav-item')].find(it=>it.style.display!=='none');
+  const first=[...document.querySelectorAll('#nav .nav-item')].find(it=>it.style.display!=='none'&&!it.classList.contains('off'));
   if(/^#chamada=/.test(location.hash)) openCallFromHash(); else switchView(first?first.dataset.view:'ramais');
 }
 
@@ -758,8 +814,26 @@ $('#emg-form').onsubmit=async(ev)=>{
 $('#emg-out').onclick=()=>logout(true);
 $('#nav-out').onclick=()=>logout(true);
 
+const MODULE_PERMS={ramais:['view_extensions'],filas:['view_queues'],dashboard:['view_dashboard'],chamadas:['view_cdr'],disparador:['run_dialer','view_dialer','manage_dialer'],empresas:['provision_company']};
+const moduleOk=(v)=>(MODULE_PERMS[v]||[]).some(can);
+const MODULE_INFO={
+  ramais:['Ramais','Vincule ramais aos usuários e acompanhe quem está conectado.',['Ver ramais e status','Vincular e desvincular ramais','Conceder acessos por pessoa']],
+  filas:['Filas','Filas de atendimento do PBX.',['Configuração das filas','Painel ao vivo','Relatórios de filas','Pausar e retomar agentes']],
+  dashboard:['Dashboard','Métricas de chamadas por dia, hora e atendente.',['Indicadores do período','Gráficos por dia e por hora','Tabela por atendente']],
+  chamadas:['Chamadas','Histórico de chamadas com gravações e transcrição.',['Histórico e filtros','Ouvir e baixar gravações','Transcrição e resumo da IA','Enviar ao CRM','Exportar CSV']],
+  disparador:['Disparador','Ligações automáticas a partir de uma lista, com card no CRM.',['Campanhas no próprio ramal','Campanhas da empresa','Relatórios em CSV']],
+  empresas:['Empresas','Gestão da plataforma.',[]],
+};
+function showLocked(name){
+  const [t,d,items]=MODULE_INFO[name]||[name,'',[]];
+  $('#lk-box').innerHTML='<span class="lock-ic" style="width:44px;height:44px;color:var(--faint);margin-bottom:12px">'+LOCK_SVG+'</span>'+
+    '<div class="t">'+esc(t)+' não está habilitado</div><div>'+esc(why(...(MODULE_PERMS[name]||[])))+'</div>'+
+    '<div class="muted" style="margin-top:10px">'+esc(d)+'</div>'+
+    (items.length?'<ul class="lk-list">'+items.map(i=>'<li><span class="lock-ic">'+LOCK_SVG+'</span>'+esc(i)+'</li>').join('')+'</ul>':'');
+}
 function switchView(name){
   document.querySelectorAll('#nav .nav-item').forEach(x=>x.classList.toggle('active',x.dataset.view===name));
+  if(!moduleOk(name)){ dzStopPoll(); document.querySelectorAll('.view').forEach(s=>{s.hidden=s.dataset.view!=='bloqueado';}); showLocked(name); $('.main').scrollTop=0; return; }
   document.querySelectorAll('.view').forEach(s=>{s.hidden=s.dataset.view!==name;});
   $('.main').scrollTop=0;
   if(name==='ramais') loadRamais();
@@ -806,7 +880,7 @@ $('#ram-search').addEventListener('input',()=>{clearTimeout(ramSearchTimer);ramS
 async function loadAccess(){ ACC=can('manage_access')?await api('/v1/panel/access'):null; }
 async function loadRamais(){
   $('#ram-msg').textContent='';
-  $('#ram-actions-th').hidden=!(can('manage_extensions')||can('manage_access'));
+  $('#ram-actions-th').hidden=false;
   $('#ram-rows').innerHTML='<tr><td colspan="6" class="muted" style="padding:20px;text-align:center">Carregando…</td></tr>';
   try{
     const [users,ranges]=await Promise.all([api('/v1/panel/users'),api('/v1/panel/ranges'),loadGroups(),loadAccess()]);
@@ -824,6 +898,7 @@ function renderRamUsers(){
     &&(!g||(u.departmentIds||[]).includes(g))&&(!pf||u.profile===pf)&&(!st||u.status===st));
   if(!list.length){rows.innerHTML='<tr><td colspan="6" class="muted" style="padding:20px;text-align:center">Nenhum usuário.</td></tr>';return;}
   const act=can('manage_extensions')||can('manage_access');
+  const actWhy=why('manage_extensions','manage_access');
   rows.innerHTML='';
   for(const u of list){
     const tr=document.createElement('tr'); tr.dataset.uid=u.userId;
@@ -835,7 +910,8 @@ function renderRamUsers(){
       '<td class="muted">'+esc(profilePt(u.profile))+'</td>'+
       '<td><span class="u-name">'+esc(u.extension||'—')+'</span></td>'+
       '<td class="st-cell">'+statusHtml(u)+'</td>'+
-      (act?'<td><div class="row-actions"><button class="act'+(custom?' custom':'')+'" title="'+(custom?'Tem ajustes individuais de acesso ou de grupos visíveis':'Ramal e acessos')+'">Configurar</button></div></td>':'');
+      '<td><div class="row-actions">'+(act?'<button class="act'+(custom?' custom':'')+'" title="'+(custom?'Tem ajustes individuais de acesso ou de grupos visíveis':'Ramal e acessos')+'">Configurar</button>'
+        :'<button class="act'+lk(false,actWhy)+'>Configurar</button>')+'</div></td>';
     if(act) tr.querySelector('button').onclick=()=>openUserDlg(u.userId);
     rows.appendChild(tr);
   }
@@ -848,11 +924,7 @@ function freeExtensions(current){
     for(let n=a;n<=b;n++){const e=String(n).padStart(r.from.length,'0');if(!used.has(e)||e===current)out.push(e);}}
   return out;
 }
-function onOffSelect(on,locked){
-  return '<select class="tri '+(on?'on':'off')+'"'+(locked?' disabled title="'+esc(locked)+'"':'')+'>'+
-    '<option value="on"'+(on?' selected':'')+'>Ligado</option>'+
-    '<option value="off"'+(on?'':' selected')+'>Desligado</option></select>';
-}
+
 
 function openUserDlg(uid){ DU_USER=uid; renderUserDlg(); $('#dlg-user').showModal(); }
 function renderUserDlg(){
@@ -884,23 +956,36 @@ function renderUserDlg(){
   const isSuper=acc.role==='SUPER_ADMIN', showMaster=ACC.canGrantMaster&&!acc.self&&acc.role!=='PARTNER_ADMIN';
   $('#du-master').hidden=!showMaster;
   if(showMaster){
-    $('#du-master').innerHTML='<div class="acc-row"><div><div class="nm">Acesso total (master)</div><div class="inh">Tudo, em todas as empresas, sem restrição. Vale no próximo login da pessoa (Sair e entrar de novo).</div></div>'+onOffSelect(isSuper,null)+'</div>';
-    const sel=$('#du-master select');
+    $('#du-master').innerHTML='<div class="acc-row"><div><div class="nm">Acesso total (master)</div><div class="inh">Tudo, em todas as empresas, sem restrição. Vale no próximo login da pessoa (Sair e entrar de novo).</div></div>'+swHtml(isSuper,null)+'</div>';
+    const sel=$('#du-master input');
     sel.onchange=async()=>{
-      const on=sel.value==='on';
-      if(on&&!confirm('Dar acesso total (master) a '+(u.name||'esta pessoa')+'? Ela passa a ver e alterar tudo, em todas as empresas.')){sel.value='off';return;}
+      const on=sel.checked;
+      if(on&&!confirm('Dar acesso total (master) a '+(u.name||'esta pessoa')+'? Ela passa a ver e alterar tudo, em todas as empresas.')){sel.checked=false;return;}
       sel.disabled=true; $('#du-msg').textContent='';
       try{await api('/v1/panel/access/master/'+encodeURIComponent(u.userId),{method:'PUT',body:JSON.stringify({on})});await loadAccess();renderRamUsers();renderUserDlg();
         $('#du-msg').style.color='var(--green)';$('#du-msg').textContent=on?'Acesso total concedido. Vale quando a pessoa sair e entrar de novo.':'Acesso total retirado.';}
       catch(e){$('#du-msg').style.color='';$('#du-msg').textContent=e.message;sel.disabled=false;}
     };
   }
-  // Só Ligado/Desligado: mostra o que vale agora; mudar grava o ajuste da pessoa.
-  $('#du-acc').innerHTML=ACC.grantable.map(g=>{const c=acc.perms[g.permission];
-    return '<div class="acc-row" data-perm="'+g.permission+'"><div><div class="nm">'+esc(g.label)+'</div>'+(c.locked?'<div class="inh">'+esc(c.locked)+'</div>':'')+'</div>'+
-      onOffSelect(c.on,c.locked)+'</div>';}).join('');
-  $('#du-acc').querySelectorAll('.acc-row').forEach(row=>{const sel=row.querySelector('select');
-    sel.onchange=()=>saveRule('user',u.userId,row.dataset.perm,sel.value==='on',sel);});
+  // Interruptor por permissão, agrupado por módulo. Azul = habilitado; cinza = desabilitado;
+  // esmaecido = não dá para mexer (empresa não contratou, depende de outra, master, você mesmo…).
+  const label=(p)=>(ACC.grantable.find(x=>x.permission===p)||{}).label||p;
+  let mod='', html='';
+  for(const g of ACC.grantable){
+    const c=acc.perms[g.permission];
+    if(g.module!==mod){ mod=g.module; html+='<div class="acc-mod">'+esc(mod)+'</div>'; }
+    let note='', lock=c.locked, on=c.on;
+    if(c.companyOff){ lock=lock||WHY_COMPANY; note='Não habilitado para a empresa'; on=false; }
+    else if(c.blockedBy){ lock=lock||('Habilite antes: '+label(c.blockedBy)); note='Depende de: '+label(c.blockedBy); on=c.own; }
+    else if(c.locked) note=c.locked;
+    html+='<div class="acc-row'+(g.requires?' child':'')+'" data-perm="'+g.permission+'"><div><div class="nm">'+esc(g.label)+(c.explicit?'<i class="adj" title="Ajustado para esta pessoa"></i>':'')+'</div>'+
+      ((note||c.explicit)?'<div class="inh">'+esc(note)+(c.explicit&&!c.locked?(note?' · ':'')+'<a class="reset-link" data-reset="1">voltar ao padrão da função</a>':'')+'</div>':'')+'</div>'+
+      swHtml(on,lock)+'</div>';
+  }
+  $('#du-acc').innerHTML=html;
+  $('#du-acc').querySelectorAll('.acc-row').forEach(row=>{const inp=row.querySelector('input');
+    inp.onchange=()=>saveRule('user',u.userId,row.dataset.perm,inp.checked,inp);
+    const rs=row.querySelector('[data-reset]'); if(rs) rs.onclick=()=>saveRule('user',u.userId,row.dataset.perm,null,inp);});
   // Grupos visíveis
   const v=acc.visibility, lockedV=v.locked;
   const chosen=new Set(v.departmentIds||[]);
@@ -968,7 +1053,7 @@ async function loadFilas(){
   $('#fq-msg').textContent=''; $('#fq-rows').innerHTML=empty(7,'Carregando…');
   try{
     FQ=await api('/v1/panel/queues');
-    $('#fq-act-th').hidden=!FQ.canManage;
+    $('#fq-act-th').hidden=false;
     $('#fq-sub').innerHTML='Filas de atendimento do PBX'+(FQ.canManage?'':'<span class="readonly-note">Somente visualização</span>');
     $('#fq-ranges').textContent=FQ.ranges.length?('Bloco: '+FQ.ranges.map(r=>r.from+'–'+r.to).join(', ')):'Sem bloco de números definido';
     renderFilas(); setFqTab(FQ_TAB);
@@ -980,7 +1065,7 @@ const FAIL_LABEL={end_call:'Encerrar a chamada',extension:'Ramal',ext_vm:'Correi
   ivr:'URA',call_flow:'Fluxo de chamada',ring_group:'Grupo de toque',group_vm:'Correio de voz de grupo',play_greeting:'Tocar mensagem'};
 const failText=(f)=>!f?'—':(f.type==='end_call'?'Encerrar':esc(FAIL_LABEL[f.type]||f.type)+(f.label?' <span class="u-sub">'+esc(f.label)+'</span>':''));
 function renderFilas(){
-  const q=($('#fq-search').value||'').trim().toLowerCase(), cols=FQ.canManage?8:7;
+  const q=($('#fq-search').value||'').trim().toLowerCase(), cols=8;
   const has=(l,q)=>(l||[]).some(a=>a.number.includes(q)||(a.name||'').toLowerCase().includes(q));
   const list=FQ.items.filter(x=>!q||x.number.includes(q)||(x.name||'').toLowerCase().includes(q)||has(x.staticAgents,q)||has(x.dynamicAgents,q)||has(x.managers,q));
   const rows=$('#fq-rows');
@@ -991,7 +1076,7 @@ function renderFilas(){
     tr.innerHTML='<td><div class="u-name">'+esc(x.number)+' · '+esc(x.name)+'</div>'+(x.missing?'<span class="badge warn">Não existe mais no PBX</span>':'')+'</td>'+
       (x.missing?'<td colspan="6" class="muted">—</td>':
       '<td>'+esc(stratLabel(x.ringStrategy))+'</td><td>'+agentChips(x.staticAgents)+'</td><td>'+agentChips(x.dynamicAgents)+'</td><td>'+agentChips(x.managers)+'</td><td class="num">'+fmtWait(x.maxWait)+'</td><td>'+failText(x.failure)+'</td>')+
-      (FQ.canManage?'<td><div class="row-actions"><button class="act">'+(x.missing?'Remover':'Editar')+'</button></div></td>':'');
+      '<td><div class="row-actions"><button class="act'+lk(FQ.canManage,why('manage_queues'))+'>'+(x.missing?'Remover':'Editar')+'</button></div></td>';
     if(FQ.canManage) tr.querySelector('button').onclick=()=>openQueue(x);
     rows.appendChild(tr);
   }
@@ -1144,10 +1229,14 @@ async function openImport(){
 let FQ_TAB='config', LIVE=null, LIVE_TIMER=null, LIVE_BUSY=false, PAUSE_T=null;
 document.querySelectorAll('#fq-tabs .tab').forEach(t=>t.onclick=()=>setFqTab(t.dataset.tab));
 function setFqTab(tab){
+  const tabOk={live:can('view_queue_live'),report:can('view_queue_reports'),config:true};
+  gate(document.querySelector('#fq-tabs [data-tab="live"]'),tabOk.live,why('view_queue_live'));
+  gate(document.querySelector('#fq-tabs [data-tab="report"]'),tabOk.report,why('view_queue_reports'));
+  if(!tabOk[tab]) tab='config';
   FQ_TAB=tab;
   document.querySelectorAll('#fq-tabs .tab').forEach(t=>t.classList.toggle('active',t.dataset.tab===tab));
   $('#fq-pane-live').hidden=tab!=='live'; $('#fq-pane-config').hidden=tab!=='config'; $('#fq-pane-report').hidden=tab!=='report';
-  $('#fq-import').hidden=tab!=='config'||!FQ.canManage;
+  if(tab==='config') gate($('#fq-import'),FQ.canManage,why('manage_queues')); else $('#fq-import').hidden=true;
   $('#fq-msg').textContent='';
   if(tab==='live') loadLive(true);
   if(tab==='report'){ if(!$('#fr-from').value) setReportRange('7'); else loadReport(); }
@@ -1219,7 +1308,7 @@ function renderLive(){
   const box=$('#fq-live');
   $('#fq-live-at').textContent='Atualizado às '+new Date(LIVE.at).toLocaleTimeString('pt-BR')+' · atualiza a cada 5 s';
   if(!LIVE.queues.length){box.innerHTML='<div class="card empty-cdr">Nenhuma fila no painel. Crie ou importe na aba Configuração.</div>';return;}
-  const manage=FQ.canManage;
+  const manage=can('pause_queue_agents'), mWhy=why('pause_queue_agents');
   box.innerHTML='<div class="live-grid"></div>'; const grid=box.firstChild;
   for(const q of LIVE.queues){
     const card=document.createElement('div'); card.className='card live-card';
@@ -1232,7 +1321,7 @@ function renderLive(){
         '<div class="live-stat"><div class="v">'+q.active.length+'</div><div class="l">Em atendimento</div></div>'+
         '<div class="live-stat"><div class="v">'+q.ringing.length+'</div><div class="l">Tocando</div></div>'+
         '<div class="live-stat'+(!free&&q.waiting.length?' alert':'')+'"><div class="v">'+free+'</div><div class="l">Agentes livres</div></div></div>'+
-      '<table><thead><tr><th>Agente</th><th>Estado</th>'+(manage?'<th style="text-align:right">Ações</th>':'')+'</tr></thead><tbody></tbody></table>'+
+      '<table><thead><tr><th>Agente</th><th>Estado</th><th style="text-align:right">Ações</th></tr></thead><tbody></tbody></table>'+
       (q.waiting.length?'<div class="live-wait">Na espera: '+q.waiting.map(c=>esc(c.callerName||c.callerNumber||'Desconhecido')+' <b>'+mmss(c.seconds)+'</b>').join(' · ')+'</div>':'')+
       (q.active.length?'<div class="live-wait muted">Em atendimento: '+q.active.map(c=>esc(c.callerName||c.callerNumber)+' com '+esc(c.agentName||c.agentNumber)+' <b>'+mmss(c.seconds)+'</b>').join(' · ')+'</div>':'');
     const tb=card.querySelector('tbody');
@@ -1240,11 +1329,9 @@ function renderLive(){
     for(const a of q.agents.slice().sort((x,y)=>x.number.localeCompare(y.number))){
       const tr=document.createElement('tr');
       let acts='';
-      if(manage){
-        if(a.type==='dynamic') acts+='<button class="act" data-a="'+(a.loggedIn?'logout':'login')+'">'+(a.loggedIn?'Sair':'Entrar')+'</button>';
-        if(a.loggedIn) acts+='<button class="act" data-a="'+(a.paused?'unpause':'pause')+'">'+(a.paused?'Retomar':'Pausar')+'</button>';
-      }
-      tr.innerHTML='<td><div class="u-name">'+esc(a.number)+(a.name?' · '+esc(a.name):'')+'</div><div class="u-sub">'+(a.type==='dynamic'?'Dinâmico':'Fixo')+'</div></td><td>'+agentState(a)+'</td>'+(manage?'<td><div class="row-actions">'+acts+'</div></td>':'');
+      if(a.type==='dynamic') acts+='<button class="act'+lk(manage,mWhy)+' data-a="'+(a.loggedIn?'logout':'login')+'">'+(a.loggedIn?'Sair':'Entrar')+'</button>';
+      if(a.loggedIn) acts+='<button class="act'+lk(manage,mWhy)+' data-a="'+(a.paused?'unpause':'pause')+'">'+(a.paused?'Retomar':'Pausar')+'</button>';
+      tr.innerHTML='<td><div class="u-name">'+esc(a.number)+(a.name?' · '+esc(a.name):'')+'</div><div class="u-sub">'+(a.type==='dynamic'?'Dinâmico':'Fixo')+'</div></td><td>'+agentState(a)+'</td><td><div class="row-actions">'+acts+'</div></td>';
       tr.querySelectorAll('button[data-a]').forEach(b=>b.onclick=()=>{
         if(b.dataset.a==='pause') openPause(q,a); else agentAction(q,a,b.dataset.a,{},b);
       });
@@ -1315,7 +1402,8 @@ function renderCompanies(){
       '<td>'+c.linkedUsers+'</td>'+
       '<td>'+(c.helenaTokenSet?'<span class="badge ok">Configurado</span>':'<span class="badge warn">Pendente</span>')+'</td>'+
       '<td><label class="switch"><input type="checkbox" '+(c.active?'checked':'')+'><span class="trk"></span>'+(c.active?'Ativa':'Inativa')+'</label></td>'+
-      '<td><div class="row-actions"><button class="act act-edit">Editar</button></div></td>';
+      '<td><div class="row-actions"><button class="act act-feat" title="O que esta empresa contratou">Funcionalidades <span class="u-sub">'+featCount(c)+'</span></button><button class="act act-edit">Editar</button></div></td>';
+    tr.querySelector('.act-feat').onclick=()=>openFeatures(c);
     const sw=tr.querySelector('input[type=checkbox]');
     sw.onchange=async()=>{
       const on=sw.checked;
@@ -1326,6 +1414,26 @@ function renderCompanies(){
     tr.querySelector('.act-edit').onclick=()=>openCompany(c);
     rows.appendChild(tr);
   }
+}
+/* Funcionalidades contratadas pela empresa: interruptor por recurso (só master). */
+const featCount=(c)=>{const f=c.features||{},n=FEATURE_DEFS.length;return n?(FEATURE_DEFS.filter(d=>f[d.key]!==false).length+'/'+n):'';};
+let FEAT_CO=null;
+function openFeatures(c){ FEAT_CO=c; $('#df-title').textContent='Funcionalidades · '+c.name; $('#df-msg').textContent=''; renderFeatures(); $('#dlg-feat').showModal(); }
+function renderFeatures(){
+  const f=FEAT_CO.features||{}; let mod='', html='';
+  for(const d of FEATURE_DEFS){
+    if(d.module!==mod){ mod=d.module; html+='<div class="acc-mod">'+esc(mod)+'</div>'; }
+    const parentOff=d.requires&&f[d.requires]===false;
+    const parentLabel=d.requires?((FEATURE_DEFS.find(x=>x.key===d.requires)||{}).label||d.requires):'';
+    html+='<div class="acc-row'+(d.requires?' child':'')+'" data-k="'+esc(d.key)+'"><div><div class="nm">'+esc(d.label)+'</div>'+(parentOff?'<div class="inh">Depende de: '+esc(parentLabel)+'</div>':'')+'</div>'+
+      swHtml(parentOff?false:f[d.key]!==false,parentOff?'Habilite antes: '+parentLabel:null)+'</div>';
+  }
+  $('#df-list').innerHTML=html;
+  $('#df-list').querySelectorAll('.acc-row').forEach(row=>{const inp=row.querySelector('input');
+    inp.onchange=async()=>{inp.disabled=true;$('#df-msg').textContent='';
+      try{await api('/v1/panel/companies/'+FEAT_CO.id,{method:'PATCH',body:JSON.stringify({features:{[row.dataset.k]:inp.checked}})});
+        COMPANIES=await api('/v1/panel/companies'); FEAT_CO=COMPANIES.find(x=>x.id===FEAT_CO.id)||FEAT_CO; renderFeatures(); renderCompanies();}
+      catch(e){$('#df-msg').textContent=e.message;inp.checked=!inp.checked;inp.disabled=false;}};});
 }
 // Confirmação sem window.confirm (bloqueada em alguns iframes): 2º clique confirma.
 function confirmInline(tr,msg){
@@ -1473,7 +1581,9 @@ async function loadDashboard(){
       days.push({label:key.slice(8,10)+'/'+key.slice(5,7),total:tot,tip:'<b>'+key.split('-').reverse().join('/')+'</b><br>'+tot+' chamadas<br>Recebidas: '+e.inbound+' · Perdidas: '+e.missed+'<br>Efetuadas: '+e.outbound+' · Internas: '+e.internal});}
     barChart($('#db-day'),days);
     barChart($('#db-hour'),r.byHour.map(h=>({label:String(h.hour).padStart(2,'0'),total:h.total,tip:'<b>'+String(h.hour).padStart(2,'0')+'h às '+String(h.hour).padStart(2,'0')+'h59</b><br>'+h.total+' chamadas<br>Perdidas: '+h.missed})),2);
-    $('#db-users').innerHTML=r.byUser.length?r.byUser.map(u=>'<tr><td class="u-name">'+esc(u.name)+'</td><td class="num">'+u.total+'</td><td class="num">'+u.answered+'</td><td class="num">'+u.missed+'</td><td class="num">'+fmtDur(u.talk)+'</td></tr>').join('')
+    gate($('#db-users-card'),r.canAgents!==false,why('view_dashboard_agents'));
+    if(r.canAgents===false) $('#db-users').innerHTML='<tr><td colspan="5" class="muted" style="padding:16px;text-align:center">Tabela por atendente não habilitada.</td></tr>';
+    else $('#db-users').innerHTML=r.byUser.length?r.byUser.map(u=>'<tr><td class="u-name">'+esc(u.name)+'</td><td class="num">'+u.total+'</td><td class="num">'+u.answered+'</td><td class="num">'+u.missed+'</td><td class="num">'+fmtDur(u.talk)+'</td></tr>').join('')
       :'<tr><td colspan="5" class="muted" style="padding:16px;text-align:center">Sem chamadas no período.</td></tr>';
     if(r.truncated) $('#db-msg').textContent='Período muito grande: mostrando as 50 mil chamadas mais recentes.';
   }catch(e){$('#db-msg').style.color='';$('#db-msg').textContent=e.message;}
@@ -1498,7 +1608,14 @@ function barChart(el,data,labelEvery){
 }
 
 /* ---------- Chamadas (com gravações) ---------- */
-let CH_PAGE=1, CH_TOTAL=0, CH_ITEMS=[], CH_CAN={play:false,download:false}, PL_URL=null, PL_CALL=null;
+let CH_PAGE=1, CH_TOTAL=0, CH_ITEMS=[], CH_CAN={play:false,download:false,tr:false,zip:false,crm:false}, PL_URL=null, PL_CALL=null;
+/* Botões de uma chamada: aparecem sempre que a chamada tem o recurso; sem permissão, esmaecidos. */
+function callActs(c,crmTitle){
+  return (c.hasTranscript?'<button class="act act-tr'+lk(CH_CAN.tr,why('view_transcript'))+(CH_CAN.tr?' title="Transcrição e resumo da IA do PBX"':'')+'>'+TR_ICON+'Transcrição</button>':'')+
+    (c.hasRecording?'<button class="act act-play'+lk(CH_CAN.play,why('play_recording'))+(CH_CAN.play?' title="Ouvir"':'')+'>'+PLAY_ICON+'Ouvir</button>':'')+
+    (c.hasRecording?'<button class="act act-dl'+lk(CH_CAN.download,why('download_recording'))+(CH_CAN.download?' title="Baixar esta gravação"':'')+'>'+DL_ICON+'Baixar</button>':'')+
+    (c.direction!=='Internal'?'<button class="act act-crm'+lk(CH_CAN.crm,why('send_to_crm'))+(CH_CAN.crm?' title="'+esc(crmTitle)+'"':'')+'>'+CRM_ICON+'CRM</button>':'');
+}
 const CH_SEL=new Map(); // id -> chamada (a seleção vale entre páginas)
 const PLAY_ICON='<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.14v13.72a1 1 0 001.52.85l11.1-6.86a1 1 0 000-1.7L9.52 4.29A1 1 0 008 5.14z"/></svg>';
 const DL_ICON='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3"/></svg>';
@@ -1521,7 +1638,7 @@ function saveBlob(blob,name){const a=document.createElement('a');a.href=URL.crea
 function partyHtml(num,name){return '<div class="u-name" style="font-weight:600">'+esc(name||num||'—')+'</div>'+(name&&num?'<div class="u-sub">'+esc(num)+'</div>':'');}
 function scopeSub(perm){const s=PERMS[perm];return s==='self'?'Suas chamadas':(s==='department'?'Chamadas dos seus grupos':'Chamadas da empresa');}
 async function loadChamadas(){
-  $('#ch-msg').textContent=''; $('#ch-export').hidden=!can('export_cdr');
+  $('#ch-msg').textContent=''; gate($('#ch-export'),can('export_cdr'),why('export_cdr'));
   $('#ch-sub').textContent=scopeSub('view_cdr');
   loadGroups(); loadAgentFilters();
   if(!$('#ch-from').value){const r=rangeDates(7);$('#ch-from').value=r.from;$('#ch-to').value=r.to;}
@@ -1529,9 +1646,10 @@ async function loadChamadas(){
   try{
     const p=chFilters();p.set('page',CH_PAGE);p.set('pageSize',50);
     const r=await api('/v1/panel/calls?'+p);
-    CH_TOTAL=r.total; CH_ITEMS=r.items; CH_CAN={play:!!r.canPlay,download:!!r.canDownload,crm:can('send_to_crm')};
-    $('#ch-rec-wrap').hidden=!(CH_CAN.play||CH_CAN.download); $('#ch-tr-wrap').hidden=!CH_CAN.play;
-    $('#ch-selth').hidden=!CH_CAN.download; $('#ch-act-th').hidden=!(CH_CAN.play||CH_CAN.download||CH_CAN.crm);
+    CH_TOTAL=r.total; CH_ITEMS=r.items; CH_CAN={play:!!r.canPlay,download:!!r.canDownload,tr:!!r.canTranscript,zip:!!r.canZip,crm:can('send_to_crm')};
+    gate($('#ch-rec-wrap'),CH_CAN.play||CH_CAN.download,why('play_recording','download_recording')); gate($('#ch-tr-wrap'),CH_CAN.tr,why('view_transcript'));
+    if(!CH_CAN.play&&!CH_CAN.download) $('#ch-rec').checked=false; if(!CH_CAN.tr) $('#ch-tr').checked=false;
+    gate($('#ch-selth'),CH_CAN.zip,why('download_zip')); $('#ch-act-th').hidden=false;
     $('#ch-count').textContent=r.total?((CH_PAGE-1)*50+1)+'–'+Math.min(CH_PAGE*50,r.total)+' de '+r.total.toLocaleString('pt-BR'):'';
     $('#ch-prev').disabled=CH_PAGE<=1; $('#ch-next').disabled=CH_PAGE*50>=r.total;
     if(!r.items.length){rows.innerHTML='<tr><td colspan="9" class="empty-cdr">Nenhuma chamada no período.</td></tr>';updateSelbar();return;}
@@ -1539,20 +1657,16 @@ async function loadChamadas(){
     for(const c of r.items){
       const st=ST[c.status]||['off',c.status||'—'];
       const tr=document.createElement('tr');
-      tr.innerHTML=(CH_CAN.download?'<td class="sel"><input type="checkbox" class="chk"'+(c.hasRecording?'':' disabled title="Sem gravação"')+(CH_SEL.has(c.id)?' checked':'')+'></td>':'')+
+      tr.innerHTML=(CH_CAN.zip?'<td class="sel"><input type="checkbox" class="chk"'+(c.hasRecording?'':' disabled title="Sem gravação"')+(CH_SEL.has(c.id)?' checked':'')+'></td>'
+          :'<td class="sel'+lk(false,why('download_zip'))+'><input type="checkbox" class="chk" disabled></td>')+
         '<td>'+(c.startedAt?new Date(c.startedAt).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'—')+'</td>'+
         '<td><span class="dir">'+(DIR_ICON[c.direction]||esc(c.direction||'—'))+'</span></td>'+
         '<td>'+partyHtml(c.fromNumber,c.fromName)+'</td><td>'+partyHtml(c.toNumber,c.toName)+'</td>'+
         '<td>'+(c.agent?esc(c.agent):'<span class="muted">—</span>')+'</td>'+
         '<td><span class="badge '+st[0]+'">'+esc(st[1])+'</span></td>'+
         '<td class="num">'+(c.status==='ANSWERED'?fmtDur(c.talk):'—')+'</td>'+
-        ((CH_CAN.play||CH_CAN.download||CH_CAN.crm)?'<td><div class="row-actions">'+((c.hasRecording||(c.hasTranscript&&CH_CAN.play)||CH_CAN.crm)?
-          (c.hasTranscript&&CH_CAN.play?'<button class="act act-tr" title="Transcrição e resumo da IA do PBX">'+TR_ICON+'Transcrição</button>':'')+
-          (c.hasRecording&&CH_CAN.play?'<button class="act act-play" title="Ouvir">'+PLAY_ICON+'Ouvir</button>':'')+
-          (c.hasRecording&&CH_CAN.download?'<button class="act act-dl" title="Baixar esta gravação">'+DL_ICON+'Baixar</button>':'')+
-          (CH_CAN.crm&&c.direction!=='Internal'?'<button class="act act-crm" title="Anotar esta chamada num card do CRM">'+CRM_ICON+'CRM</button>':'')
-          :'<span class="muted" style="font-size:12px">—</span>')+'</div></td>':'');
-      const cb=tr.querySelector('td.sel input');
+        '<td><div class="row-actions">'+(callActs(c,'Anotar esta chamada num card do CRM')||'<span class="muted" style="font-size:12px">—</span>')+'</div></td>';
+      const cb=CH_CAN.zip&&tr.querySelector('td.sel input');
       if(cb) cb.onchange=()=>{if(cb.checked)CH_SEL.set(c.id,c);else CH_SEL.delete(c.id);updateSelbar();};
       const pl=tr.querySelector('.act-play'); if(pl) pl.onclick=()=>playRecording(c);
       const tb=tr.querySelector('.act-tr'); if(tb) tb.onclick=()=>openTranscript(c);
@@ -1564,10 +1678,10 @@ async function loadChamadas(){
   }catch(e){rows.innerHTML='';$('#ch-msg').textContent=e.message;}
 }
 function updateSelbar(){
-  const n=CH_SEL.size; $('#ch-selbar').hidden=!CH_CAN.download||!n;
+  const n=CH_SEL.size; $('#ch-selbar').hidden=!CH_CAN.zip||!n;
   $('#ch-selcount').textContent=n+' gravaç'+(n===1?'ão selecionada':'ões selecionadas');
   const pageRec=CH_ITEMS.filter(c=>c.hasRecording);
-  const all=$('#ch-selall'); all.checked=pageRec.length>0&&pageRec.every(c=>CH_SEL.has(c.id)); all.indeterminate=!all.checked&&pageRec.some(c=>CH_SEL.has(c.id)); all.disabled=!pageRec.length;
+  const all=$('#ch-selall'); all.checked=pageRec.length>0&&pageRec.every(c=>CH_SEL.has(c.id)); all.indeterminate=!all.checked&&pageRec.some(c=>CH_SEL.has(c.id)); all.disabled=!pageRec.length||!CH_CAN.zip;
 }
 $('#ch-selall').onchange=()=>{const on=$('#ch-selall').checked;for(const c of CH_ITEMS){if(!c.hasRecording)continue;if(on)CH_SEL.set(c.id,c);else CH_SEL.delete(c.id);}
   document.querySelectorAll('#ch-rows td.sel input:not(:disabled)').forEach(i=>i.checked=on);updateSelbar();};
@@ -1593,7 +1707,7 @@ async function openTranscript(c){
   $('#dt-title').textContent=(c.fromName||c.fromNumber||'—')+' → '+(c.toName||c.toNumber||'—');
   $('#dt-sub').textContent=(c.startedAt?new Date(c.startedAt).toLocaleString('pt-BR'):'')+(c.agent?' · '+c.agent:'')+(c.status==='ANSWERED'&&c.talk?' · '+fmtDur(c.talk):'');
   $('#dt-summary-wrap').hidden=true; $('#dt-conv').innerHTML='<div class="muted">Carregando…</div>'; $('#dt-msg').textContent='';
-  $('#dt-play').hidden=!(c.hasRecording&&CH_CAN.play);
+  if(c.hasRecording) gate($('#dt-play'),CH_CAN.play,why('play_recording')); else $('#dt-play').hidden=true;
   $('#dlg-transcript').showModal();
   try{
     TR_DATA=await api('/v1/panel/calls/'+encodeURIComponent(c.id)+'/transcript');
@@ -1647,10 +1761,10 @@ async function openCrm(c){
     $('#dcr-panel').onchange=crmFillSteps; crmFillSteps();
     $('#dcr-newtitle').value=crmTitleDefault(c);
     // O que enviar
-    $('#dcr-tr').disabled=!CRM.can.transcript; $('#dcr-tr').checked=CRM.can.transcript;
-    $('#dcr-tr-hint').textContent=CRM.can.transcript?'':(c.hasTranscript?'(sem permissão)':'(sem transcrição)');
-    $('#dcr-audio').disabled=!CRM.can.audio; $('#dcr-audio').checked=false;
-    $('#dcr-audio-hint').textContent=CRM.can.audio?'':(c.hasRecording?'(precisa da permissão de baixar gravações)':'(sem gravação)');
+    gate($('#dcr-tr-wrap'),CRM.can.transcript,c.hasTranscript?why('view_transcript'):'Esta chamada não tem transcrição.'); $('#dcr-tr').checked=CRM.can.transcript;
+    $('#dcr-tr-hint').textContent=CRM.can.transcript?'':(c.hasTranscript?(companyOff('view_transcript')?'(não habilitado para a empresa)':'(sem permissão)'):'(sem transcrição)');
+    gate($('#dcr-audio-wrap'),CRM.can.audio,c.hasRecording?why('download_recording'):'Esta chamada não tem gravação.'); $('#dcr-audio').checked=false;
+    $('#dcr-audio-hint').textContent=CRM.can.audio?'':(c.hasRecording?(companyOff('download_recording')?'(não habilitado para a empresa)':'(precisa da permissão de baixar gravações)'):'(sem gravação)');
     $('#dcr-details').checked=true; $('#dcr-link').checked=true; $('#dcr-note').value='';
     crmShowNew(); $('#dcr-send').disabled=false;
   }catch(e){ $('#dcr-cards').innerHTML=''; $('#dcr-msg').textContent=e.message; }
@@ -1684,8 +1798,8 @@ async function openCallFromHash(){
   switchView('chamadas');
   try{
     const c=await api('/v1/panel/calls/'+m[1]);
-    CH_CAN.play=can('play_recording'); CH_CAN.download=can('download_recording');
-    if(c.hasTranscript&&CH_CAN.play) openTranscript(c); else if(c.hasRecording&&CH_CAN.play) playRecording(c);
+    CH_CAN.play=can('play_recording'); CH_CAN.download=can('download_recording'); CH_CAN.tr=can('view_transcript');
+    if(c.hasTranscript&&CH_CAN.tr) openTranscript(c); else if(c.hasRecording&&CH_CAN.play) playRecording(c);
     else { $('#ch-msg').style.color=''; $('#ch-msg').textContent='Chamada de '+new Date(c.startedAt).toLocaleString('pt-BR')+' aberta pelo link do CRM.'; }
   }catch(e){ $('#ch-msg').textContent='Link do CRM: '+e.message; }
 }
@@ -1703,7 +1817,7 @@ async function playRecording(c){
   const pl=$('#player'), au=$('#pl-audio');
   $('#pl-title').textContent=(c.fromName||c.fromNumber||'—')+' → '+(c.toName||c.toNumber||'—');
   $('#pl-sub').textContent='Carregando…'; pl.hidden=false; PL_CALL=c;
-  $('#pl-dl').hidden=!CH_CAN.download;
+  gate($('#pl-dl'),CH_CAN.download,why('download_recording'));
   try{
     const r=await fetchRecording(c.id,false);
     const blob=await r.blob();
@@ -1744,7 +1858,7 @@ async function loadDisparador(){
   $('#dz-rows').innerHTML=empty(7,'Carregando…');
   try{
     DZ_OPT=await api('/v1/dialer/options');
-    $('#dz-new').hidden=!(DZ_OPT.can.run||DZ_OPT.can.manage);
+    gate($('#dz-new'),DZ_OPT.can.run||DZ_OPT.can.manage,why('run_dialer','manage_dialer'));
     $('#dz-scope').hidden=!((DZ_OPT.can.view||DZ_OPT.can.manage)&&DZ_OPT.can.run);
     await dzList();
     DZ_POLL=setInterval(()=>{ if(document.hidden) return; (DZ_CUR?dzRefresh():dzList()).catch(()=>{}); },3000);
@@ -1812,12 +1926,14 @@ function dzActions(c){
   let h='';
   if(w&&run) h+=b('dza-pause','Pausar','btn ghost','Para depois da ligação atual. Nunca corta uma conversa.');
   if(w&&!run&&k.pending) h+=b('dza-start',c.startedAt?'Continuar':'Iniciar','btn');
-  if(w) h+=b('dza-add','Adicionar números');
+  const wWhy='Só quem dispara a campanha ou gerencia o disparador pode alterar.';
+  h+=w?b('dza-add','Adicionar números'):'<button class="act'+lk(false,wWhy)+'>Adicionar números</button>';
   if(w&&dzUnans(k)) h+=b('dza-retry','Ligar de novo para quem não atendeu','act','Recoloca na fila quem não atendeu, deu erro ou foi interrompido');
   if(w&&dzUnans(k)) h+=b('dza-clone','Nova campanha com quem não atendeu');
-  h+=b('dza-csv','Relatório (CSV)');
-  if(dzUnans(k)) h+=b('dza-csv-n','Não atendidos (CSV)');
-  if(w&&!run) h+=b('dza-edit','Editar');
+  const ex=DZ_OPT&&DZ_OPT.can.export, exWhy=why('export_dialer');
+  h+='<button class="act'+lk(ex,exWhy)+' id="dza-csv">Relatório (CSV)</button>';
+  if(dzUnans(k)) h+='<button class="act'+lk(ex,exWhy)+' id="dza-csv-n">Não atendidos (CSV)</button>';
+  if(w&&!run) h+=b('dza-edit','Editar'); else if(!w) h+='<button class="act'+lk(false,wWhy)+'>Editar</button>';
   if(w&&!run&&!(k.answered+dzUnans(k)+k.dialing)) h+=b('dza-del','Excluir','act danger','Só campanhas que ainda não discaram nenhum número');
   if(box.dataset.sig===h) return; // não recria os botões a cada atualização (perderia o clique)
   box.dataset.sig=h; box.innerHTML=h;
@@ -1846,7 +1962,7 @@ async function dzTargets(){
   if(DZ_CUR!==id) return;
   DZ_TOTAL=r.total;
   // Mesmas ações e permissões da tela Chamadas (as funções de lá leem CH_CAN).
-  CH_CAN={play:can('play_recording'),download:can('download_recording'),crm:can('send_to_crm')};
+  CH_CAN={play:can('play_recording'),download:can('download_recording'),tr:can('view_transcript'),zip:can('download_zip'),crm:can('send_to_crm')};
   const rows=$('#dz-trows');
   $('#dz-tcount').textContent=r.total?((r.page-1)*r.pageSize+1)+'–'+Math.min(r.total,r.page*r.pageSize)+' de '+r.total:'';
   $('#dz-prev').disabled=r.page<=1; $('#dz-next').disabled=r.page*r.pageSize>=r.total;
@@ -1875,10 +1991,7 @@ function dzCallActs(t){
   if(t.status!=='ANSWERED') return '<span class="muted" style="font-size:12px">—</span>';
   const c=t.call;
   if(!c) return '<span class="muted" style="font-size:12px" title="A ligação aparece aqui quando entra no histórico do PBX (alguns minutos) e se você puder ver chamadas">Aguardando histórico</span>';
-  const h=(c.hasTranscript&&CH_CAN.play?'<button class="act act-tr" title="Transcrição e resumo da IA do PBX">'+TR_ICON+'Transcrição</button>':'')+
-    (c.hasRecording&&CH_CAN.play?'<button class="act act-play" title="Ouvir">'+PLAY_ICON+'Ouvir</button>':'')+
-    (c.hasRecording&&CH_CAN.download?'<button class="act act-dl" title="Baixar esta gravação">'+DL_ICON+'Baixar</button>':'')+
-    (CH_CAN.crm?'<button class="act act-crm" title="Anotar esta ligação num card do CRM">'+CRM_ICON+'CRM</button>':'');
+  const h=callActs(c,'Anotar esta ligação num card do CRM');
   return h||'<span class="muted" style="font-size:12px">—</span>';
 }
 
@@ -1944,7 +2057,7 @@ function dzForm(c){
   $('#dzc-crm-hint').textContent=o.crm.error?('CRM indisponível: '+o.crm.error+'.'):'O card leva o contato (criado com o nome da lista, se o número ainda não for contato). Dados da ligação e link "Abrir no painel" entram no card quando ela aparece no histórico do PBX.';
   $('#dzc-panel').value=c&&c.crm?c.crm.panelId:'';
   dzFillSteps(c&&c.crm?c.crm.stepId:undefined);
-  $('#dzc-tr-wrap').hidden=!o.can.transcript; $('#dzc-au-wrap').hidden=!o.can.audio;
+  gate($('#dzc-tr-wrap'),o.can.transcript,why('view_transcript')); gate($('#dzc-au-wrap'),o.can.audio,why('download_recording'));
   $('#dzc-tr').checked=c?!!(c.crm&&c.crm.transcript):o.can.transcript;
   $('#dzc-au').checked=c?!!(c.crm&&c.crm.audio):false;
   $('#dlg-dz').showModal(); $('#dzc-name').focus();

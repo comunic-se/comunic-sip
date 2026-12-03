@@ -227,9 +227,9 @@ export async function registerDialerRoutes(app: FastifyInstance): Promise<void> 
         try { crmPanels = (await panels(user.companyId, await helenaToken(user.companyId))).filter((p) => p.steps.length); }
         catch (e) { crmError = e instanceof CrmHttpError ? e.msg : 'falha ao ler os painéis do CRM'; }
       } else crmError = 'token da API do Comunic Chat não configurado para esta empresa';
-      const [play, dl] = await Promise.all([effectiveScope(user, 'play_recording'), effectiveScope(user, 'download_recording')]);
+      const [play, dl, exp] = await Promise.all([effectiveScope(user, 'view_transcript'), effectiveScope(user, 'download_recording'), effectiveScope(user, 'export_dialer')]);
       return {
-        can: { run: !!run, view: !!view, manage: !!manage, transcript: !!play, audio: !!dl },
+        can: { run: !!run, view: !!view, manage: !!manage, transcript: !!play, audio: !!dl, export: !!exp },
         me: { userId: user.userId, extension: mine, status: getPresence(user.companyId, user.userId).status },
         agents, crm: { panels: crmPanels, error: crmError },
       };
@@ -396,7 +396,7 @@ export async function registerDialerRoutes(app: FastifyInstance): Promise<void> 
       if (c.crmStepId) {
         await helenaToken(c.companyId);
         if (!(await effectiveScope(user, 'send_to_crm'))) throw new HttpError(403, 'criar card exige a permissão "Enviar ao CRM": peça ao gestor ou tire o card da campanha');
-        if (opts.transcript && !(await effectiveScope(user, 'play_recording'))) throw new HttpError(403, 'você não pode enviar transcrições: desligue essa opção da campanha');
+        if (opts.transcript && !(await effectiveScope(user, 'view_transcript'))) throw new HttpError(403, 'você não pode enviar transcrições: desligue essa opção da campanha');
         if (opts.audio && !(await effectiveScope(user, 'download_recording'))) throw new HttpError(403, 'anexar o áudio exige permissão de baixar gravações: desligue essa opção da campanha');
       }
       const { iat: _i, exp: _e, ...actor } = user as PanelToken & { iat?: number; exp?: number };
@@ -457,6 +457,7 @@ export async function registerDialerRoutes(app: FastifyInstance): Promise<void> 
   app.get('/v1/dialer/campaigns/:id/export', { preHandler: requireAuth(), config: LIMITS.export }, async (req, reply) => {
     const user = req.user as PanelToken;
     try {
+      if (!(await effectiveScope(user, 'export_dialer'))) throw new HttpError(403, 'você não tem permissão para exportar relatórios do disparador');
       const c = await load(user, (req.params as any).id, false);
       const only = (req.query as any).only === 'unanswered';
       const rows = await prisma.dialTarget.findMany({ where: { campaignId: c.id, ...(only ? { status: { in: UNANSWERED } } : {}) }, orderBy: { position: 'asc' } });

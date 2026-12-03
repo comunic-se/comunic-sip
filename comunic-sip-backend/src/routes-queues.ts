@@ -571,10 +571,10 @@ export async function registerQueueRoutes(app: FastifyInstance): Promise<void> {
   });
 
   // Ao vivo: agentes (logado, pausado, em ligação...) e chamadas (esperando, em atendimento, tocando).
-  app.get('/v1/panel/queues/live', { preHandler: requireAuth('view_queues') }, async (req, reply) => {
+  app.get('/v1/panel/queues/live', { preHandler: requireAuth('view_queue_live') }, async (req, reply) => {
     const user = req.user as PanelToken;
     try {
-      const ctx = await context(user, (req.query as any).companyId, 'view_queues');
+      const ctx = await context(user, (req.query as any).companyId, 'view_queue_live');
       return await getLive(ctx);
     } catch (e) { return fail(req, reply, e); }
   });
@@ -615,14 +615,14 @@ export async function registerQueueRoutes(app: FastifyInstance): Promise<void> {
   });
 
   // Relatório por fila no período (?from=YYYY-MM-DD&to=YYYY-MM-DD, até 92 dias).
-  app.get('/v1/panel/queues/report', { preHandler: requireAuth('view_queues') }, async (req, reply) => {
+  app.get('/v1/panel/queues/report', { preHandler: requireAuth('view_queue_reports') }, async (req, reply) => {
     const user = req.user as PanelToken;
     const q = req.query as { companyId?: string; from?: string; to?: string };
     try {
       const from = parseDay(q.from), to = parseDay(q.to);
       if (!from || !to || from > to) throw new HttpError(400, 'período inválido (from/to em AAAA-MM-DD)');
       if ((+to - +from) / 86_400_000 + 1 > REPORT_MAX_DAYS) throw new HttpError(400, `período de no máximo ${REPORT_MAX_DAYS} dias`);
-      const ctx = await context(user, q.companyId, 'view_queues');
+      const ctx = await context(user, q.companyId, 'view_queue_reports');
       const key = `${ctx.companyId}|${q.from}|${q.to}`;
       let hit = reportCache.get(key);
       if (!hit || Date.now() - hit.at > REPORT_TTL_MS) {
@@ -636,14 +636,14 @@ export async function registerQueueRoutes(app: FastifyInstance): Promise<void> {
   });
 
   // Ação num agente da fila: entrar/sair (só dinâmico), pausar/retomar.
-  app.post('/v1/panel/queues/:id/agents/:number', { preHandler: requireAuth('manage_queues') }, async (req, reply) => {
+  app.post('/v1/panel/queues/:id/agents/:number', { preHandler: requireAuth('pause_queue_agents') }, async (req, reply) => {
     const user = req.user as PanelToken;
     const { id, number } = req.params as { id: string; number: string };
     const b = (req.body ?? {}) as { action?: string; reason?: string; autoSeconds?: number };
     try {
       const link = await prisma.queueLink.findUnique({ where: { id } });
       if (!link) throw new HttpError(404, 'fila não encontrada');
-      const ctx = await context(user, link.companyId, 'manage_queues');
+      const ctx = await context(user, link.companyId, 'pause_queue_agents');
       if (link.companyId !== ctx.companyId) throw new HttpError(403, 'fora do seu escopo');
       await agentAction(ctx, link, number, b, user.userId, false);
       return { ok: true };

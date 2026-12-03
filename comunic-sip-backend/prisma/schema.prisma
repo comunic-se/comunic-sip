@@ -44,6 +44,8 @@ model Company {
   helenaApiTokenEnc String?          @map("helena_api_token_enc")
   partnerId         String?          @map("partner_id")
   active            Boolean          @default(true)
+  // Funcionalidades contratadas: { "transcription": false, ... }. Chave ausente = habilitada.
+  features          Json             @default("{}")
   createdAt         DateTime         @default(now()) @map("created_at")
   ranges            ExtensionRange[]
   links             ExtensionLink[]

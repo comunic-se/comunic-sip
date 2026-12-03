@@ -8,7 +8,7 @@ import type { FastifyInstance, FastifyReply } from 'fastify';
 import { prisma } from './db.js';
 import { encryptSecret } from './crypto.js';
 import { requireAuth, type PanelToken } from './auth.js';
-import { permissionScope } from './rbac.js';
+import { permissionScope, featureMap, invalidateFeatures, FEATURES, FEATURE_KEYS } from './rbac.js';
 import { checkPbx } from './yeastar.js';
 import { checkHelenaToken } from './helena-admin.js';
 
@@ -178,6 +178,7 @@ export async function registerCompanyRoutes(app: FastifyInstance): Promise<void>
       ranges: c.ranges.map((r) => ({ id: r.id, from: r.fromExt, to: r.toExt })),
       linkedUsers: c._count.links,
       helenaTokenSet: Boolean(c.helenaApiTokenEnc),
+      features: featureMap(c.features),
       createdAt: c.createdAt,
     }));
   });
@@ -227,7 +228,17 @@ export async function registerCompanyRoutes(app: FastifyInstance): Promise<void>
     const c = await loadCompanyInScope(user, String((req.params as any).id));
     if (!c) return reply.code(404).send({ error: 'empresa não encontrada' });
     const b = (req.body ?? {}) as Record<string, unknown>;
-    const data: { name?: string; active?: boolean; pbxId?: string } = {};
+    const data: { name?: string; active?: boolean; pbxId?: string; features?: Record<string, boolean> } = {};
+    // Funcionalidades contratadas: { chave: true|false }. Grava só chaves conhecidas.
+    if (b.features !== undefined) {
+      if (!b.features || typeof b.features !== 'object') return bad(reply, 'features deve ser um objeto');
+      const cur = featureMap(c.features) as Record<string, boolean>;
+      for (const [k, v] of Object.entries(b.features as Record<string, unknown>)) {
+        if (!FEATURE_KEYS.includes(k as any)) return bad(reply, `funcionalidade desconhecida: ${k}`);
+        cur[k] = Boolean(v);
+      }
+      data.features = Object.fromEntries(FEATURES.map((f) => [f.key, cur[f.key] !== false]));
+    }
     if (b.name !== undefined) { if (!str(b.name)) return bad(reply, 'nome vazio'); data.name = str(b.name); }
     if (b.active !== undefined) {
       data.active = Boolean(b.active);
@@ -245,6 +256,7 @@ export async function registerCompanyRoutes(app: FastifyInstance): Promise<void>
       data.pbxId = pbxId;
     }
     await prisma.company.update({ where: { id: c.id }, data });
+    if (data.features) invalidateFeatures(c.id);
     await audit(c.id, user.userId, 'company_update', data);
     return { ok: true };
   });

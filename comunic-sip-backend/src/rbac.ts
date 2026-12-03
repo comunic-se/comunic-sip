@@ -32,9 +32,75 @@ export type Permission =
   | 'view_queues' | 'manage_queues'
   | 'view_dashboard' | 'view_cdr' | 'export_cdr' | 'play_recording' | 'download_recording'
   | 'send_to_crm'
-  | 'run_dialer' | 'view_dialer' | 'manage_dialer';
+  | 'run_dialer' | 'view_dialer' | 'manage_dialer'
+  // Granulação fina (03/12/2026): cada pedaço do painel tem a sua permissão.
+  | 'view_queue_live' | 'view_queue_reports' | 'pause_queue_agents'
+  | 'view_dashboard_agents' | 'view_transcript' | 'download_zip' | 'export_dialer';
 
 export type DataScope = 'all' | 'partner' | 'company' | 'department' | 'self';
+
+// ---------------------------------------------------------------------------------
+// Funcionalidades POR EMPRESA (o que a empresa contratou). Vêm antes das permissões:
+// com a funcionalidade desligada na empresa, ninguém dela usa, seja qual for o papel ou
+// o ajuste individual. Só o master (SUPER/PARTNER) liga e desliga, no módulo Empresas.
+// Chave ausente = habilitada (empresas antigas continuam com tudo).
+// ---------------------------------------------------------------------------------
+export type Feature =
+  | 'queues' | 'queue_live' | 'queue_reports'
+  | 'dashboard' | 'dashboard_agents'
+  | 'calls' | 'calls_export' | 'recordings' | 'recordings_download' | 'recordings_zip' | 'transcription'
+  | 'crm' | 'dialer' | 'dialer_export';
+
+export const FEATURES: { key: Feature; label: string; module: string; requires?: Feature }[] = [
+  { key: 'queues', label: 'Filas', module: 'Filas' },
+  { key: 'queue_live', label: 'Filas ao vivo', module: 'Filas', requires: 'queues' },
+  { key: 'queue_reports', label: 'Relatórios de filas', module: 'Filas', requires: 'queues' },
+  { key: 'dashboard', label: 'Dashboard', module: 'Dashboard' },
+  { key: 'dashboard_agents', label: 'Dashboard por atendente', module: 'Dashboard', requires: 'dashboard' },
+  { key: 'calls', label: 'Histórico de chamadas', module: 'Chamadas' },
+  { key: 'calls_export', label: 'Exportar chamadas (CSV)', module: 'Chamadas', requires: 'calls' },
+  { key: 'recordings', label: 'Ouvir gravações', module: 'Chamadas' },
+  { key: 'recordings_download', label: 'Baixar gravações', module: 'Chamadas' },
+  { key: 'recordings_zip', label: 'Baixar várias em ZIP', module: 'Chamadas', requires: 'recordings_download' },
+  { key: 'transcription', label: 'Transcrição e resumo da IA', module: 'Chamadas', requires: 'recordings' },
+  { key: 'crm', label: 'Vínculo ao CRM', module: 'CRM' },
+  { key: 'dialer', label: 'Disparador de ligações', module: 'Disparador' },
+  { key: 'dialer_export', label: 'Relatórios do disparador (CSV)', module: 'Disparador', requires: 'dialer' },
+];
+export const FEATURE_KEYS = FEATURES.map((f) => f.key);
+
+/** Qual funcionalidade da empresa cada permissão exige (sem entrada = sempre disponível). */
+export const FEATURE_OF: Partial<Record<string, Feature>> = {
+  view_queues: 'queues', manage_queues: 'queues',
+  view_queue_live: 'queue_live', pause_queue_agents: 'queue_live', view_queue_reports: 'queue_reports',
+  view_dashboard: 'dashboard', view_dashboard_agents: 'dashboard_agents',
+  view_cdr: 'calls', export_cdr: 'calls_export',
+  play_recording: 'recordings', download_recording: 'recordings_download', download_zip: 'recordings_zip',
+  view_transcript: 'transcription', send_to_crm: 'crm',
+  run_dialer: 'dialer', view_dialer: 'dialer', manage_dialer: 'dialer', export_dialer: 'dialer_export',
+};
+
+export type FeatureMap = Record<Feature, boolean>;
+/** Normaliza o JSON gravado (chave ausente = true; dependência desligada desliga a filha). */
+export function featureMap(raw: unknown): FeatureMap {
+  const src = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const out = {} as FeatureMap;
+  for (const f of FEATURES) out[f.key] = src[f.key] !== false;
+  for (const f of FEATURES) if (f.requires && !out[f.requires]) out[f.key] = false;
+  return out;
+}
+
+// Cache curto: effectiveScope roda várias vezes por pedido. Mudança no painel invalida na hora.
+const featCache = new Map<string, { at: number; v: FeatureMap }>();
+export async function companyFeatures(companyId: string): Promise<FeatureMap> {
+  const hit = featCache.get(companyId);
+  if (hit && Date.now() - hit.at < 15_000) return hit.v;
+  const c = await prisma.company.findUnique({ where: { id: companyId }, select: { features: true } });
+  const v = featureMap(c?.features);
+  featCache.set(companyId, { at: Date.now(), v });
+  return v;
+}
+export function invalidateFeatures(companyId: string): void { featCache.delete(companyId); }
 
 const MATRIX: Record<Role, Partial<Record<Permission, DataScope>>> = {
   SUPER_ADMIN: {
@@ -57,24 +123,54 @@ const MATRIX: Record<Role, Partial<Record<Permission, DataScope>>> = {
   },
   COMPANY_VIEWER: {
     view_extensions: 'company', view_queues: 'company', view_dashboard: 'company', view_cdr: 'company',
-    view_dialer: 'company',
+    view_dialer: 'company', export_dialer: 'company',
   },
   SUPERVISOR: {
     view_extensions: 'department', view_queues: 'department', view_dashboard: 'department', view_cdr: 'department', play_recording: 'department', send_to_crm: 'department',
-    run_dialer: 'self',
+    run_dialer: 'self', export_dialer: 'self',
   },
   AGENT: {
     view_extensions: 'self', view_dashboard: 'self', view_cdr: 'self', play_recording: 'self', send_to_crm: 'self',
-    run_dialer: 'self',
+    run_dialer: 'self', export_dialer: 'self',
   },
+};
+
+// Permissões finas nascem com o mesmo padrão da permissão "mãe" em cada papel, para
+// ninguém perder nem ganhar nada com a divisão.
+const DERIVED: [Permission, Permission][] = [
+  ['view_queue_live', 'view_queues'], ['view_queue_reports', 'view_queues'], ['pause_queue_agents', 'manage_queues'],
+  ['view_dashboard_agents', 'view_dashboard'], ['view_transcript', 'play_recording'], ['download_zip', 'download_recording'],
+];
+for (const role of Object.keys(MATRIX) as Role[]) {
+  const m = MATRIX[role];
+  for (const [child, parent] of DERIVED) if (m[parent] && !m[child]) m[child] = m[parent];
+  if (!m.export_dialer && (m.manage_dialer || m.view_dialer || m.run_dialer)) m.export_dialer = m.manage_dialer ?? m.view_dialer ?? m.run_dialer;
+}
+
+/**
+ * Dependências: a permissão só vale se a "mãe" também valer. Desligar a mãe desliga as
+ * filhas (sem apagar o ajuste delas: religando a mãe, voltam como estavam).
+ */
+export const REQUIRES: Partial<Record<Permission, Permission>> = {
+  manage_extensions: 'view_extensions',
+  view_queue_live: 'view_queues', view_queue_reports: 'view_queues', manage_queues: 'view_queues',
+  pause_queue_agents: 'view_queue_live',
+  view_dashboard_agents: 'view_dashboard',
+  view_transcript: 'play_recording', download_zip: 'download_recording',
 };
 
 /** Permissões ajustáveis por usuário (escopo da empresa). */
 export const GRANTABLE: Permission[] = [
-  'view_extensions', 'manage_extensions', 'view_queues', 'manage_queues',
-  'view_dashboard', 'view_cdr', 'export_cdr', 'play_recording', 'download_recording', 'send_to_crm',
-  'run_dialer', 'view_dialer', 'manage_dialer', 'manage_access',
+  'view_extensions', 'manage_extensions',
+  'view_queues', 'view_queue_live', 'pause_queue_agents', 'view_queue_reports', 'manage_queues',
+  'view_dashboard', 'view_dashboard_agents',
+  'view_cdr', 'export_cdr', 'play_recording', 'view_transcript', 'download_recording', 'download_zip',
+  'send_to_crm',
+  'run_dialer', 'view_dialer', 'manage_dialer', 'export_dialer',
+  'manage_access',
 ];
+/** Todas as permissões (mapa enviado ao painel). */
+export const ALL_PERMISSIONS: Permission[] = ['provision_company', 'manage_pbx', 'manage_branding', 'manage_roles', ...GRANTABLE];
 /** Só o master (escopo all/partner em manage_access) mexe nestas. */
 export const MASTER_ONLY: Permission[] = ['manage_access'];
 
@@ -105,7 +201,7 @@ export function profileKey(profile?: string | null): string {
   return (profile ?? '').toUpperCase().replace(/[^A-Z]/g, '') || 'SEMPERFIL';
 }
 
-export type RuleSource = 'master' | 'role' | 'profile' | 'group' | 'user';
+export type RuleSource = 'master' | 'role' | 'profile' | 'group' | 'user' | 'company';
 type RuleRow = { subjectType: string; subjectId: string; permission: string; allowed: boolean };
 
 /**
@@ -113,6 +209,22 @@ type RuleRow = { subjectType: string; subjectId: string; permission: string; all
  * usado tanto no pedido quanto na tela de acessos.
  */
 export function decide(
+  role: Role, perm: Permission,
+  who: { userId: string; deptIds: string[]; profile?: string | null },
+  rules: RuleRow[], master = false, feats?: FeatureMap,
+): { scope: DataScope | null; source: RuleSource; ruleOn: boolean | null; blockedBy?: Permission } {
+  const own = decideOwn(role, perm, who, rules, master);
+  const byRole = permissionScope(role, perm);
+  const isMasterScope = master || byRole === 'all' || byRole === 'partner';
+  const feat = FEATURE_OF[perm];
+  if (!isMasterScope && feat && feats && !feats[feat]) return { ...own, scope: null, source: 'company' };
+  const parent = REQUIRES[perm];
+  if (own.scope && parent && !decide(role, parent, who, rules, master, feats).scope) return { ...own, scope: null, blockedBy: parent };
+  return own;
+}
+
+/** A decisão da própria permissão, sem olhar dependências. */
+function decideOwn(
   role: Role, perm: Permission,
   who: { userId: string; deptIds: string[]; profile?: string | null },
   rules: RuleRow[], master = false,
@@ -147,9 +259,20 @@ async function rulesFor(user: Caller): Promise<RuleRow[]> {
  * ajuste vale na hora, sem esperar o JWT expirar.
  */
 export async function effectiveScope(user: Caller, perm: Permission): Promise<DataScope | null> {
+  const own = await ownScope(user, perm);
+  const parent = REQUIRES[perm];
+  if (own && parent && !(await effectiveScope(user, parent))) return null;
+  return own;
+}
+
+async function ownScope(user: Caller, perm: Permission): Promise<DataScope | null> {
   const byRole = permissionScope(user.role, perm);
-  if (byRole === 'all' || byRole === 'partner' || user.emergency || !GRANTABLE.includes(perm)) return byRole;
-  return decide(user.role, perm, { userId: user.userId, deptIds: user.deptIds ?? [], profile: user.profile }, await rulesFor(user)).scope;
+  if (byRole === 'all' || byRole === 'partner' || user.emergency) return byRole;
+  // Funcionalidade desligada na empresa: ninguém dela usa.
+  const feat = FEATURE_OF[perm];
+  if (feat && !(await companyFeatures(user.companyId))[feat]) return null;
+  if (!GRANTABLE.includes(perm)) return byRole;
+  return decideOwn(user.role, perm, { userId: user.userId, deptIds: user.deptIds ?? [], profile: user.profile }, await rulesFor(user)).scope;
 }
 
 /**
@@ -172,11 +295,7 @@ export async function visibleGroups(user: Caller, scope: DataScope): Promise<str
 
 /** Mapa permissão -> escopo efetivo (para o painel esconder o que não pode). */
 export async function effectivePermissions(user: Caller): Promise<Partial<Record<Permission, DataScope>>> {
-  const all: Permission[] = [
-    'provision_company', 'manage_pbx', 'manage_branding', 'manage_roles', 'manage_access',
-    'view_extensions', 'manage_extensions', 'view_queues', 'manage_queues', 'view_dashboard', 'view_cdr', 'export_cdr', 'play_recording', 'download_recording',
-    'send_to_crm', 'run_dialer', 'view_dialer', 'manage_dialer',
-  ];
+  const all = ALL_PERMISSIONS;
   const out: Partial<Record<Permission, DataScope>> = {};
   for (const p of all) {
     const s = await effectiveScope(user, p);

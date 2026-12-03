@@ -71,8 +71,53 @@ Escopos: `all` > `partner` > `company` > `department` > `self`. "—" = sem aces
 
 Fonte de verdade: `MATRIX` em `src/rbac.ts`.
 
+## Funcionalidades por empresa (o que a empresa contratou)
+Antes de qualquer permissão, cada recurso precisa estar **habilitado para a empresa**. Só o master liga e desliga, em Empresas → **Funcionalidades** (interruptor por recurso). Desabilitado lá, ninguém da empresa usa, seja qual for o papel ou o ajuste individual — e o backend recusa (403) na hora, inclusive nas rotas da extensão.
+
+| Funcionalidade | Depende de | Permissões que ela libera |
+|---|---|---|
+| Filas | — | `view_queues`, `manage_queues` |
+| Filas ao vivo | Filas | `view_queue_live`, `pause_queue_agents` |
+| Relatórios de filas | Filas | `view_queue_reports` |
+| Dashboard | — | `view_dashboard` |
+| Dashboard por atendente | Dashboard | `view_dashboard_agents` |
+| Histórico de chamadas | — | `view_cdr` |
+| Exportar chamadas (CSV) | Histórico | `export_cdr` |
+| Ouvir gravações | — | `play_recording` |
+| Baixar gravações | — | `download_recording` |
+| Baixar várias em ZIP | Baixar gravações | `download_zip` |
+| Transcrição e resumo da IA | Ouvir gravações | `view_transcript` |
+| Vínculo ao CRM | — | `send_to_crm` |
+| Disparador de ligações | — | `run_dialer`, `view_dialer`, `manage_dialer` |
+| Relatórios do disparador | Disparador | `export_dialer` |
+
+Ramais e Acessos são o núcleo e não se desligam. Guardado em `company.features` (JSON); chave ausente = habilitada, então empresas antigas continuam com tudo. Fonte de verdade: `FEATURES` / `FEATURE_OF` em `src/rbac.ts`. Ordem da decisão: **empresa → dependência → ajuste da pessoa → papel**. O master não é limitado pelas funcionalidades da própria empresa.
+
+## Permissões finas (03/12/2026)
+Cada pedaço do painel tem a sua permissão. As novas nascem com o mesmo padrão da "mãe" em cada papel (ninguém ganhou nem perdeu nada com a divisão) e só valem se a mãe valer:
+
+| Permissão | Depende de | Onde aparece |
+|---|---|---|
+| `view_queue_live` | `view_queues` | Filas → Ao vivo |
+| `pause_queue_agents` | `view_queue_live` | Ao vivo → Entrar/Sair/Pausar/Retomar (antes exigia `manage_queues`) |
+| `view_queue_reports` | `view_queues` | Filas → Relatórios |
+| `manage_queues` | `view_queues` | Editar, importar e excluir filas |
+| `manage_extensions` | `view_extensions` | Vincular/desvincular ramal |
+| `view_dashboard_agents` | `view_dashboard` | Tabela "Por atendente" |
+| `view_transcript` | `play_recording` | Transcrição no painel, no CRM e no disparador (antes vinha com `play_recording`) |
+| `download_zip` | `download_recording` | Seleção e "Baixar ZIP" |
+| `export_dialer` | — | Relatório (CSV) das campanhas |
+
+Desligar a mãe desliga as filhas sem apagar o ajuste delas: religando, voltam como estavam. Fonte: `REQUIRES` em `src/rbac.ts`.
+
+## Interface: interruptor e esmaecido
+- Todo liga/desliga é um **interruptor**: azul com bolinha branca = habilitado; cinza = desabilitado. Acabaram os seletores "Ligado/Desligado".
+- **Nada some**: o que não está habilitado aparece **esmaecido** (cinza, semitransparente). O clique só mostra o motivo: *"Recurso não habilitado para a sua empresa"* (funcionalidade) ou *"Não habilitado para o seu usuário"* (permissão).
+- Módulo inteiro sem acesso: o item do menu fica esmaecido com cadeado e abre uma tela explicando o módulo e o que ele oferece. Exceção: **Empresas** (gestão da plataforma) só aparece para o master.
+- Na tela de acessos da pessoa, as permissões ficam agrupadas por módulo; as filhas aparecem recuadas, com "Depende de: …" quando a mãe está desligada e "Não habilitado para a empresa" quando a empresa não contratou. Ponto azul + "voltar ao padrão da função" = ajuste individual.
+
 ## Acessos por usuário (tela Ramais)
-Fica na tela **Ramais**, no botão **Configurar** de cada pessoa: ramal, acessos e grupos visíveis. Os acessos são ajustados **só por usuário**: cada permissão aparece como **Ligado** ou **Desligado** (o que vale agora, vindo do papel ou de um ajuste já feito). Mudar grava o ajuste da pessoa. **Desligado tira a permissão por completo**, inclusive sobre as próprias chamadas (ex.: atendente com "Ver chamadas" desligado não vê nem as dele; com "Enviar ao CRM" desligado, o botão CRM some da extensão).
+Fica na tela **Ramais**, no botão **Configurar** de cada pessoa: ramal, acessos e grupos visíveis. Os acessos são ajustados **só por usuário**: cada permissão é um **interruptor** (azul = habilitado, cinza = desabilitado) mostrando o que vale agora, vindo do papel ou de um ajuste já feito. Mudar grava o ajuste da pessoa. **Desabilitado tira a permissão por completo**, inclusive sobre as próprias chamadas (ex.: atendente com "Ver chamadas" desabilitado não vê nem as dele; com "Enviar ao CRM" desabilitado, o botão CRM fica esmaecido).
 
 `usuário  >  papel`
 
@@ -82,7 +127,7 @@ Fica na tela **Ramais**, no botão **Configurar** de cada pessoa: ramal, acessos
 
 **Grupos visíveis** (tabela `user_visibility`): de quais grupos a pessoa vê chamadas, gravações e dashboard. Padrão = os grupos dela no Comunic Chat (setor) ou a empresa toda (quem tem escopo empresa). Ajustado, substitui o padrão (ex.: supervisora do Comercial vê Comercial + Financeiro). As próprias chamadas aparecem sempre.
 
-Permissões ajustáveis: ver ramais, alterar ramais, ver filas, alterar filas, dashboard, chamadas, exportar, ouvir gravações, baixar gravações e **conceder acessos** — todas com escopo da empresa.
+Permissões ajustáveis: todas as de `GRANTABLE` em `src/rbac.ts` (ramais, filas e suas abas, dashboard e tabela por atendente, chamadas, exportar, ouvir, transcrição, baixar, ZIP, CRM, disparador e relatórios dele) e **conceder acessos** — todas com escopo da empresa, e só se a empresa tiver a funcionalidade.
 
 Regras de segurança:
 | Regra | Por quê |
@@ -125,7 +170,7 @@ Mudança de perfil ou de setor no Comunic Chat vale no próximo login da pessoa 
 - Número da fila e agentes dentro do bloco de números da empresa. No Yeastar o número é único entre ramais, filas, grupos, URAs e fluxos de chamada: o painel só descobre conflito com grupo/URA/fluxo ao salvar, e a mensagem diz quem usa o número.
 - Agentes **fixos** (ordem editável; vale na estratégia "Em ordem"), **dinâmicos** (entram/saem pelo telefone) e **gerentes**. Um ramal não pode ser fixo e dinâmico ao mesmo tempo.
 - **Ao esgotar** (espera máxima, fila cheia ou sem agentes): encerrar, ramal, correio de voz do ramal, outra fila da empresa ou número externo (gera custo; fica na auditoria). Só destinos que se provam da empresa: URA, grupo de toque e fluxo de chamada configurados direto no PBX aparecem como "Manter" e o painel não os altera. Ramal de destino fora do bloco aparece só como "ID no PBX", sem nome. Uma fila que é destino de outra não pode ser excluída.
-- **Ao vivo** (aba da tela Filas, atualiza a cada 5 s): por fila, chamadas esperando (com a maior espera), em atendimento, tocando e agentes livres; cada agente com o estado (livre, em ligação, tocando, em espera, pausado com motivo, fora da fila). Quem tem `manage_queues` faz entrar/sair (só agente dinâmico) e pausar/retomar (com motivo e volta automática opcional). Cada ação fica na auditoria.
-- **Relatórios** (aba da tela Filas, `view_queues`): por fila e no total do período (ontem, 7 ou 30 dias, este mês ou datas livres, até 92 dias): recebidas, atendidas, perdidas (ninguém atendeu) e abandonadas (quem ligou desistiu), com %, espera média, maior espera e conversa média. Os números vêm do relatório do próprio PBX, que só consolida o dia depois — por isso os períodos terminam ontem. Por agente e por dia o PBX (firmware 83) não devolve dados pela API.
+- **Ao vivo** (aba da tela Filas, atualiza a cada 5 s): por fila, chamadas esperando (com a maior espera), em atendimento, tocando e agentes livres; cada agente com o estado (livre, em ligação, tocando, em espera, pausado com motivo, fora da fila). Quem tem `pause_queue_agents` faz entrar/sair (só agente dinâmico) e pausar/retomar (com motivo e volta automática opcional). Cada ação fica na auditoria.
+- **Relatórios** (aba da tela Filas, `view_queue_reports`): por fila e no total do período (ontem, 7 ou 30 dias, este mês ou datas livres, até 92 dias): recebidas, atendidas, perdidas (ninguém atendeu) e abandonadas (quem ligou desistiu), com %, espera média, maior espera e conversa média. Os números vêm do relatório do próprio PBX, que só consolida o dia depois — por isso os períodos terminam ontem. Por agente e por dia o PBX (firmware 83) não devolve dados pela API.
 - Toque e espera: tempo tocando cada agente, pausa antes do próximo, descanso após atender, máximo de pessoas esperando, tocar para quem está em ligação, música de espera (playlists do PBX) e anúncios de posição/tempo estimado.
 - **Importar do PBX** traz filas já existentes no bloco sem alterar nada. Excluir apaga no PBX (pede segundo clique) ou, com "Manter no PBX", só tira do painel.

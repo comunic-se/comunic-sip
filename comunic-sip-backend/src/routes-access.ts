@@ -20,21 +20,42 @@ import { requireAuth, type PanelToken } from './auth.js';
 import { listAgentsCached, listDepartmentsCached, type HelenaAgent } from './helena-admin.js';
 import {
   effectiveScope, effectivePermissions, roleFromProfile, isMaster, decide, profileKey,
-  GRANTABLE, MASTER_ONLY, type Permission, type Role,
+  GRANTABLE, MASTER_ONLY, REQUIRES, FEATURES, FEATURE_OF, companyFeatures, type Permission, type Role,
 } from './rbac.js';
 
 const LABELS: Record<string, string> = {
   view_extensions: 'Ver ramais',
   manage_extensions: 'Alterar ramais (vincular/desvincular)',
-  view_queues: 'Ver filas',
-  manage_queues: 'Criar e alterar filas',
-  send_to_crm: 'Enviar chamada ao CRM',
+  view_queues: 'Acessar Filas (configuração)',
+  view_queue_live: 'Ver filas ao vivo',
+  pause_queue_agents: 'Controlar agentes ao vivo (entrar, sair, pausar)',
+  view_queue_reports: 'Ver relatórios de filas',
+  manage_queues: 'Editar, importar e excluir filas',
   view_dashboard: 'Ver dashboard',
+  view_dashboard_agents: 'Ver tabela por atendente',
   view_cdr: 'Ver chamadas',
-  export_cdr: 'Exportar chamadas',
+  export_cdr: 'Exportar chamadas (CSV)',
   play_recording: 'Ouvir gravações',
+  view_transcript: 'Ver transcrição e resumo da IA',
   download_recording: 'Baixar gravações',
+  download_zip: 'Baixar várias gravações em ZIP',
+  send_to_crm: 'Enviar chamada ao CRM',
+  run_dialer: 'Usar o disparador (no próprio ramal)',
+  view_dialer: 'Ver campanhas da empresa',
+  manage_dialer: 'Gerenciar campanhas de todos',
+  export_dialer: 'Baixar relatórios do disparador (CSV)',
   manage_access: 'Conceder e retirar acessos',
+};
+/** Módulo de cada permissão (seções da tela de acessos). */
+const MODULE: Record<string, string> = {
+  view_extensions: 'Ramais', manage_extensions: 'Ramais',
+  view_queues: 'Filas', view_queue_live: 'Filas', pause_queue_agents: 'Filas', view_queue_reports: 'Filas', manage_queues: 'Filas',
+  view_dashboard: 'Dashboard', view_dashboard_agents: 'Dashboard',
+  view_cdr: 'Chamadas e gravações', export_cdr: 'Chamadas e gravações', play_recording: 'Chamadas e gravações',
+  view_transcript: 'Chamadas e gravações', download_recording: 'Chamadas e gravações', download_zip: 'Chamadas e gravações',
+  send_to_crm: 'CRM',
+  run_dialer: 'Disparador', view_dialer: 'Disparador', manage_dialer: 'Disparador', export_dialer: 'Disparador',
+  manage_access: 'Administração',
 };
 
 const PROFILE_LABEL: Record<string, string> = {
@@ -107,6 +128,7 @@ export async function registerAccessRoutes(app: FastifyInstance): Promise<void> 
   app.get('/v1/panel/me', { preHandler: requireAuth() }, async (req) => {
     const user = req.user as PanelToken;
     const company = await prisma.company.findUnique({ where: { id: user.companyId }, select: { id: true, name: true } });
+    const master = isMaster(user.role) || Boolean(user.emergency);
     return {
       userId: user.userId,
       role: user.role,
@@ -114,6 +136,10 @@ export async function registerAccessRoutes(app: FastifyInstance): Promise<void> 
       company,
       deptIds: user.deptIds ?? [],
       permissions: await effectivePermissions(user),
+      // Para o painel explicar o porquê de um recurso esmaecido (empresa x usuário).
+      features: master ? null : await companyFeatures(user.companyId),
+      featureOf: FEATURE_OF,
+      featureDefs: FEATURES,
     };
   });
 
@@ -152,6 +178,7 @@ export async function registerAccessRoutes(app: FastifyInstance): Promise<void> 
     const groups = await listDepartmentsCached(ctx.companyId, ca.tokenEnc).catch(() => []);
 
     const roleOf = await rolesFor(ctx.companyId, agents);
+    const feats = await companyFeatures(ctx.companyId);
     const [rules, visibility] = await Promise.all([
       prisma.accessRule.findMany({ where: { companyId: ctx.companyId } }),
       prisma.userVisibility.findMany({ where: { companyId: ctx.companyId } }),
@@ -178,7 +205,12 @@ export async function registerAccessRoutes(app: FastifyInstance): Promise<void> 
       master: ctx.master,
       // Só um SUPER_ADMIN (ex.: login de emergência) dá ou tira o "Acesso total" de alguém.
       canGrantMaster: user.role === 'SUPER_ADMIN',
-      grantable: GRANTABLE.map((p) => ({ permission: p, label: LABELS[p] ?? p, masterOnly: MASTER_ONLY.includes(p) && !ctx.master })),
+      grantable: GRANTABLE.map((p) => ({
+        permission: p, label: LABELS[p] ?? p, module: MODULE[p] ?? 'Outros', requires: REQUIRES[p] ?? null,
+        masterOnly: MASTER_ONLY.includes(p) && !ctx.master,
+        feature: FEATURE_OF[p] ?? null, companyOff: Boolean(FEATURE_OF[p] && !feats[FEATURE_OF[p]!]),
+      })),
+      features: FEATURES.map((f) => ({ ...f, on: feats[f.key] })),
       groups: groups.map((g) => ({
         ...g, members: agents.filter((a) => a.departments.some((d) => d.departmentId === g.id)).length,
       })),
@@ -187,16 +219,22 @@ export async function registerAccessRoutes(app: FastifyInstance): Promise<void> 
       users: agents.map((a) => {
         const role = roleOf(a.userId, a.profile);
         const who = { userId: a.userId, deptIds: a.departments.map((d) => d.departmentId), profile: a.profile };
-        const perms: Record<string, { on: boolean; source: string; explicit: boolean; inherited: { on: boolean; source: string }; locked: string | null }> = {};
+        const perms: Record<string, { on: boolean; own: boolean; source: string; explicit: boolean; blockedBy: string | null; companyOff: boolean; inherited: { on: boolean; source: string }; locked: string | null }> = {};
         // O que valeria sem a regra individual (mostrado como "Herda: …" na tela).
         const withoutMine = rules.filter((r) => !(r.subjectType === 'user' && r.subjectId === a.userId));
         for (const p of GRANTABLE) {
-          const d = decide(role, p, who, rules, isMaster(role));
-          const inh = decide(role, p, who, withoutMine, isMaster(role));
+          const d = decide(role, p, who, rules, isMaster(role), feats);
+          const inh = decide(role, p, who, withoutMine, isMaster(role), feats);
+          const own = decide(role, p, who, rules, isMaster(role));
+          const explicit = rules.some((r) => r.subjectType === 'user' && r.subjectId === a.userId && r.permission === p);
           perms[p] = {
             on: Boolean(d.scope),
+            // Como está o interruptor da pessoa, sem olhar empresa nem dependências.
+            own: Boolean(own.scope) || own.blockedBy !== undefined,
             source: d.source,
-            explicit: d.source === 'user',
+            explicit: explicit && !isMaster(role),
+            blockedBy: d.blockedBy ?? null,
+            companyOff: d.source === 'company',
             inherited: { on: Boolean(inh.scope), source: inh.source },
             locked: userLock(ctx, user.userId, a.userId, role, p),
           };

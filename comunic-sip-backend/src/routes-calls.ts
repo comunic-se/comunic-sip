@@ -119,7 +119,7 @@ export async function registerCallRoutes(app: FastifyInstance): Promise<void> {
     if (!sw) return reply.code(403).send({ error: 'fora do seu escopo' });
     const pageSize = Math.min(100, Math.max(10, Number(q.pageSize) || 50));
     const page = Math.max(1, Number(q.page) || 1);
-    const [total, rows, names, canPlay, canDownload] = await Promise.all([
+    const [total, rows, names, canPlay, canDownload, canTranscript, canZip] = await Promise.all([
       prisma.call.count({ where: sw.where }),
       prisma.call.findMany({
         where: sw.where, orderBy: { startedAt: 'desc' }, skip: (page - 1) * pageSize, take: pageSize,
@@ -128,10 +128,12 @@ export async function registerCallRoutes(app: FastifyInstance): Promise<void> {
       nameMap(sw.companyId),
       effectiveScope(user, 'play_recording'),
       effectiveScope(user, 'download_recording'),
+      effectiveScope(user, 'view_transcript'),
+      effectiveScope(user, 'download_zip'),
     ]);
     return {
       total, page, pageSize,
-      canPlay: Boolean(canPlay), canDownload: Boolean(canDownload),
+      canPlay: Boolean(canPlay), canDownload: Boolean(canDownload), canTranscript: Boolean(canTranscript), canZip: Boolean(canZip),
       items: rows.map((c) => ({
         id: c.id, startedAt: c.startedAt, direction: c.direction, status: c.status,
         fromNumber: c.fromNumber, fromName: c.fromName, toNumber: c.toNumber, toName: c.toName,
@@ -163,12 +165,12 @@ export async function registerCallRoutes(app: FastifyInstance): Promise<void> {
   // ---- Transcrição e resumo (IA do PBX) ----
   // Mesmo cuidado da gravação: é o conteúdo da conversa, então exige ouvir gravações
   // (play_recording) e a chamada no escopo dessa permissão.
-  app.get('/v1/panel/calls/:id/transcript', { preHandler: requireAuth('play_recording') }, async (req, reply) => {
+  app.get('/v1/panel/calls/:id/transcript', { preHandler: requireAuth('view_transcript') }, async (req, reply) => {
     const user = req.user as PanelToken;
     const id = String((req.params as any).id);
     const call = await prisma.call.findUnique({ where: { id }, include: { transcripts: { orderBy: { legTime: 'asc' } } } });
     if (!call || !call.transcripts.length) return reply.code(404).send({ error: 'esta chamada não tem transcrição' });
-    const sw = await scopedWhere(user, 'play_recording', { companyId: call.companyId ?? '*' });
+    const sw = await scopedWhere(user, 'view_transcript', { companyId: call.companyId ?? '*' });
     if (!sw || !(await prisma.call.count({ where: { AND: [sw.where, { id }] } }))) {
       return reply.code(403).send({ error: 'fora do seu escopo' });
     }
@@ -216,7 +218,7 @@ export async function registerCallRoutes(app: FastifyInstance): Promise<void> {
   // Exige baixar gravações; cada chamada é conferida no escopo de download_recording.
   // As gravações vêm do PBX uma a uma e vão direto para o ZIP (nada fica em disco).
   // Se alguma falhar, o ZIP sai com as demais e um LEIA-ME.txt dizendo quais faltaram.
-  app.post('/v1/panel/recordings/zip', { preHandler: requireAuth('download_recording'), config: LIMITS.export }, async (req, reply) => {
+  app.post('/v1/panel/recordings/zip', { preHandler: requireAuth('download_zip'), config: LIMITS.export }, async (req, reply) => {
     const user = req.user as PanelToken;
     const ids = Array.isArray((req.body as any)?.ids) ? [...new Set(((req.body as any).ids as unknown[]).map(String))] : [];
     if (!ids.length) return reply.code(400).send({ error: 'selecione ao menos uma gravação' });
@@ -343,7 +345,9 @@ export async function registerCallRoutes(app: FastifyInstance): Promise<void> {
       },
       byDay: [...byDay.values()].sort((a, b) => a.day.localeCompare(b.day)),
       byHour,
-      byUser: [...byUser.values()].sort((a, b) => b.total - a.total),
+      // Tabela "Por atendente" só com a permissão própria.
+      byUser: (await effectiveScope(user, 'view_dashboard_agents')) ? [...byUser.values()].sort((a, b) => b.total - a.total) : [],
+      canAgents: Boolean(await effectiveScope(user, 'view_dashboard_agents')),
     };
   });
 

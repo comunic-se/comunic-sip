@@ -244,13 +244,13 @@ async function postNote(token: string, cardId: string, text: string, audioOf: Ca
 
 /** O que esta pessoa pode fazer com esta chamada (enviar, transcrição, áudio). */
 async function callAccess(user: PanelToken, call: CallRow) {
-  const inScope = async (perm: 'send_to_crm' | 'play_recording' | 'download_recording') => {
+  const inScope = async (perm: 'send_to_crm' | 'play_recording' | 'view_transcript' | 'download_recording') => {
     const sw = await scopedWhere(user, perm, { companyId: call.companyId ?? '*' });
     return Boolean(sw && (await prisma.call.count({ where: { AND: [sw.where, { id: call.id }] } })));
   };
   const send = await inScope('send_to_crm');
   // Transcrição = conteúdo da conversa (quem ouve gravações); áudio = exportar (quem baixa).
-  const transcript = call.transcripts.length > 0 && (await inScope('play_recording'));
+  const transcript = call.transcripts.length > 0 && (await inScope('view_transcript'));
   const audio = call.recordingId != null && Boolean(await effectiveScope(user, 'download_recording')) && (await inScope('download_recording'));
   return { send, transcript, audio };
 }
@@ -300,7 +300,7 @@ async function matchCall(link: LinkRow): Promise<{ call: CallRow; mine: boolean 
 async function linkAccess(actor: PanelToken, call: CallRow, mine: boolean) {
   if (!mine) return callAccess(actor, call);
   const [send, play, dl] = await Promise.all([
-    effectiveScope(actor, 'send_to_crm'), effectiveScope(actor, 'play_recording'), effectiveScope(actor, 'download_recording'),
+    effectiveScope(actor, 'send_to_crm'), effectiveScope(actor, 'view_transcript'), effectiveScope(actor, 'download_recording'),
   ]);
   return { send: !!send, transcript: !!play && call.transcripts.length > 0, audio: !!dl && call.recordingId != null };
 }
@@ -475,7 +475,7 @@ export async function registerCrmRoutes(app: FastifyInstance): Promise<void> {
   app.get('/v1/me/crm', { preHandler: requireAuth() }, async (req) => {
     const user = req.user as PanelToken;
     const [send, play, dl] = await Promise.all([
-      effectiveScope(user, 'send_to_crm'), effectiveScope(user, 'play_recording'), effectiveScope(user, 'download_recording'),
+      effectiveScope(user, 'send_to_crm'), effectiveScope(user, 'view_transcript'), effectiveScope(user, 'download_recording'),
     ]);
     return { send: !!send, transcript: !!play, audio: !!dl };
   });
@@ -507,7 +507,7 @@ export async function registerCrmRoutes(app: FastifyInstance): Promise<void> {
       const ended = b.endedAgoS != null;
       const endedAgoS = ended ? clamp(b.endedAgoS, elapsedS) : 0;
       if (ended && endedAgoS > 3600) throw new HttpError(400, 'a ligação terminou há muito tempo: envie pelo painel (Chamadas)');
-      if (b.transcript && !(await effectiveScope(user, 'play_recording'))) throw new HttpError(403, 'você não pode enviar transcrições');
+      if (b.transcript && !(await effectiveScope(user, 'view_transcript'))) throw new HttpError(403, 'você não pode enviar transcrições');
       if (b.audio && !(await effectiveScope(user, 'download_recording'))) throw new HttpError(403, 'para anexar o áudio é preciso ter permissão de baixar gravações');
 
       const token = await helenaToken(user.companyId);
@@ -553,7 +553,7 @@ export async function registerCrmRoutes(app: FastifyInstance): Promise<void> {
     try {
       const l = await ownLink(user, String((req.params as any).id));
       if (l.status !== 'PENDING') throw new HttpError(409, 'a anotação já foi feita no card');
-      if (b.transcript && !(await effectiveScope(user, 'play_recording'))) throw new HttpError(403, 'você não pode enviar transcrições');
+      if (b.transcript && !(await effectiveScope(user, 'view_transcript'))) throw new HttpError(403, 'você não pode enviar transcrições');
       if (b.audio && !(await effectiveScope(user, 'download_recording'))) throw new HttpError(403, 'para anexar o áudio é preciso ter permissão de baixar gravações');
       const opts = { ...(l.opts as LinkOpts), ...(b.transcript !== undefined ? { transcript: !!b.transcript } : {}), ...(b.audio !== undefined ? { audio: !!b.audio } : {}) };
       const endedAt = b.endedAgoS != null && !l.endedAt ? new Date(Date.now() - Math.min(3600, Math.max(0, Number(b.endedAgoS) || 0)) * 1000) : undefined;
