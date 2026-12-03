@@ -1391,9 +1391,26 @@ function dzMatchCall(): void {
     void storeCrmLink();
     chrome.storage.session.remove('crmDraft').catch(() => {});
     syncCrmBtn();
-    if (dzAutoOpened !== key && crmCan?.send) { dzAutoOpened = key; openCrm(); setCrmMsg('Card criado pelo disparador. Escreva a observação: salva sozinho.', true); }
-    else if (!crmView.hidden) renderCrmLinked();
+    if (!crmView.hidden) renderCrmLinked();
   }
+  dzAutoOpen();
+}
+
+/** Atendente atendeu (a chamada está em conversa, não tocando)? */
+const dzAnswered = (s: CallState) =>
+  !!(s.active && s.callStatus === 'talking' && !s.isRing && !s.transferring);
+
+/**
+ * Abre o CRM no card do disparador só DEPOIS que o atendente atende: enquanto toca, a tela
+ * de chamada recebida (Atender/Recusar) fica livre e só mostra o selo do disparador.
+ */
+function dzAutoOpen(): void {
+  if (!crmCall?.active || !dzMatched || dzMatched.key !== crmCall.key) return;
+  if (dzAutoOpened === crmCall.key || !crmCan?.send || !dzAnswered(dzLastState)) return;
+  if (!(crmLink && crmLink.callKey === crmCall.key)) return; // card ainda não criado
+  dzAutoOpened = crmCall.key;
+  openCrm();
+  setCrmMsg('Card criado pelo disparador. Escreva a observação: salva sozinho.', true);
 }
 
 /** Número/nome do cliente na chamada do disparador (o PBX pode mostrar a fila no lugar dele). */
@@ -1439,6 +1456,8 @@ function dzOnCall(state: CallState): void {
   const was = dzLastState.active;
   dzLastState = state;
   if (state.active && !was) void dzPoll();
+  // Atendeu agora e o card já existe: abre o CRM (depois do renderCall montar a tela da chamada).
+  if (dzAnswered(state)) setTimeout(dzAutoOpen, 0);
 }
 
 dzToggle.addEventListener('click', async () => {

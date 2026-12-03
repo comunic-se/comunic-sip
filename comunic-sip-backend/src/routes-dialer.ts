@@ -14,7 +14,7 @@ import { listAgentsCached } from './helena-admin.js';
 import { getPresence } from './presence.js';
 import { helenaToken, panels, publicBase, HttpError as CrmHttpError } from './routes-crm.js';
 import { LIMITS } from './rate-limit.js';
-import { TZ_MIN } from './routes-calls.js';
+import { TZ_MIN, scopedWhere, nameMap } from './routes-calls.js';
 import {
   DialerError, parseList, companyCtx, liveState, isRunning, startRunner, requestPause,
 } from './dialer.js';
@@ -156,6 +156,50 @@ async function addTargets(campaignId: string, text: string) {
   return { added: fresh.length, repeated, ignored };
 }
 
+const last8 = (s: string | null | undefined) => String(s ?? '').replace(/\D/g, '').slice(-8);
+const MATCH_WINDOW_MS = 10 * 60_000;
+
+/**
+ * Chamada do histórico (CDR) de cada número atendido, no formato da tela Chamadas, para
+ * ouvir, baixar, ver a transcrição e anotar no CRM. Pelo número externo e pelo horário da
+ * discagem (o mais próximo, até 10 min). Só chamadas no escopo de "Ver chamadas" da pessoa;
+ * as próprias ações conferem de novo as permissões delas.
+ */
+async function callsFor(user: PanelToken, companyId: string, rows: { id: string; phone: string; status: string; lastAt: Date | null; pbxCallId: string | null }[]) {
+  const out = new Map<string, any>();
+  const want = rows.filter((t) => t.status === 'ANSWERED' && t.lastAt);
+  if (!want.length) return out;
+  const sw = await scopedWhere(user, 'view_cdr', { companyId } as any);
+  if (!sw) return out;
+  const times = want.map((t) => +t.lastAt!);
+  const calls = await prisma.call.findMany({
+    where: { AND: [sw.where, {
+      companyId, direction: { in: ['Outbound', 'Inbound'] },
+      startedAt: { gte: new Date(Math.min(...times) - MATCH_WINDOW_MS), lte: new Date(Math.max(...times) + MATCH_WINDOW_MS) },
+    }] },
+    include: { _count: { select: { transcripts: true } } },
+    orderBy: { startedAt: 'asc' }, take: 1000,
+  });
+  if (!calls.length) return out;
+  const names = await nameMap(companyId);
+  const used = new Set<string>();
+  for (const t of want) {
+    const ext = (c: (typeof calls)[number]) => (c.direction === 'Inbound' ? c.fromNumber : c.toNumber);
+    const cand = calls.filter((c) => !used.has(c.id) && c.startedAt && last8(ext(c)) === last8(t.phone) && Math.abs(+c.startedAt - +t.lastAt!) <= MATCH_WINDOW_MS);
+    const best = cand.find((c) => t.pbxCallId && c.callId === t.pbxCallId)
+      ?? cand.sort((a, b) => Math.abs(+a.startedAt! - +t.lastAt!) - Math.abs(+b.startedAt! - +t.lastAt!))[0];
+    if (!best) continue;
+    used.add(best.id);
+    out.set(t.id, {
+      id: best.id, startedAt: best.startedAt, direction: best.direction, status: best.status,
+      fromNumber: best.fromNumber, fromName: best.fromName, toNumber: best.toNumber, toName: best.toName,
+      extension: best.extensionNumber, agent: best.helenaUserId ? names.get(best.helenaUserId) ?? null : null,
+      talk: best.talkDuration, hasRecording: best.recordingId != null, hasTranscript: best._count.transcripts > 0,
+    });
+  }
+  return out;
+}
+
 const csvCell = (v: unknown) => { const s = String(v ?? ''); return /[;"\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
 const brTime = (d: Date | null) => (d ? new Date(+d + TZ_MIN * 60_000).toISOString().replace('T', ' ').slice(0, 16).replace(/^(\d{4})-(\d{2})-(\d{2})/, '$3/$2/$1') : '');
 
@@ -283,6 +327,10 @@ export async function registerDialerRoutes(app: FastifyInstance): Promise<void> 
     try {
       const c = await load(user, (req.params as any).id, true);
       if (isRunning(c.id)) throw new HttpError(409, 'pause a campanha antes de excluir');
+      // O histórico de ligações não se apaga: só campanha que ainda não discou nenhum número.
+      if (await prisma.dialTarget.count({ where: { campaignId: c.id, attempts: { gt: 0 } } })) {
+        throw new HttpError(409, 'esta campanha já tem histórico de ligações e não pode ser excluída');
+      }
       await prisma.dialCampaign.delete({ where: { id: c.id } });
       await audit(c.companyId, user.userId, 'dialer_campaign_delete', { campaignId: c.id, name: c.name });
       return { ok: true };
@@ -320,25 +368,15 @@ export async function registerDialerRoutes(app: FastifyInstance): Promise<void> 
         prisma.dialTarget.count({ where }),
         prisma.dialTarget.findMany({ where, orderBy: { position: 'asc' }, skip: (page - 1) * pageSize, take: pageSize }),
       ]);
+      const calls = await callsFor(user, c.companyId, rows);
       return {
         total, page, pageSize,
         items: rows.map((t) => ({
           id: t.id, phone: t.phone, name: t.name, status: t.status, statusText: STATUS_PT[t.status] ?? t.status, detail: t.detail,
           attempts: t.attempts, lastAt: t.lastAt, talkSeconds: t.talkSeconds, cardId: t.cardId, cardKey: t.cardKey, cardError: t.cardError,
+          call: calls.get(t.id) ?? null,
         })),
       };
-    } catch (e) { return fail(req, reply, e); }
-  });
-
-  app.delete('/v1/dialer/campaigns/:id/targets/:tid', { preHandler: requireAuth() }, async (req, reply) => {
-    const user = req.user as PanelToken;
-    try {
-      const c = await load(user, (req.params as any).id, true);
-      const t = await prisma.dialTarget.findFirst({ where: { id: String((req.params as any).tid), campaignId: c.id } });
-      if (!t) throw new HttpError(404, 'número não encontrado');
-      if (t.status === 'DIALING') throw new HttpError(409, 'esse número está sendo discado agora');
-      await prisma.dialTarget.delete({ where: { id: t.id } });
-      return { ok: true };
     } catch (e) { return fail(req, reply, e); }
   });
 

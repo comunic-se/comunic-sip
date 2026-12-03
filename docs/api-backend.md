@@ -216,10 +216,9 @@ Ver `docs/disparador-de-ligacoes.md`. Acesso: `run_dialer` (campanhas no própri
 | POST | `/v1/dialer/campaigns` | `{ name, ownerUserId?, text?, ringSeconds? (10–120, padrão 30), intervalSec? (0–600, 3), hourStart?, hourEnd? ("HH:MM", fuso do PBX), dialPrefix?, crm?: {stepId, transcript?, audio?} \| null }`. `ownerUserId` de outra pessoa exige `manage_dialer`; o dono precisa ter ramal. `text` = lista colada/CSV. Resposta com `added: {added, repeated, ignored}` |
 | GET | `/v1/dialer/campaigns/:id` | Campanha + `live` (`running, pausing, phase, message, seconds, current {phone,name,cardKey}, log[]`) + `canWrite` |
 | PATCH | `/v1/dialer/campaigns/:id` | Mesmos campos de configuração (parada). **409** se estiver discando |
-| DELETE | `/v1/dialer/campaigns/:id` | Exclui campanha e números (parada) |
+| DELETE | `/v1/dialer/campaigns/:id` | Exclui a campanha (parada) **só se nenhum número foi discado**; com histórico de ligações responde **409** |
 | POST | `/v1/dialer/campaigns/:id/targets` | `{ text }` — acrescenta números (sem repetir; até 5000 por campanha) → `{ added, repeated, ignored }` |
-| GET | `/v1/dialer/campaigns/:id/targets` | `?status=PENDING\|ANSWERED\|UNANSWERED\|…&q=&page=&pageSize=` — números com situação, tentativas, última tentativa, conversa (s), card |
-| DELETE | `/v1/dialer/campaigns/:id/targets/:tid` | Tira um número (não pode estar sendo discado) |
+| GET | `/v1/dialer/campaigns/:id/targets` | `?status=PENDING\|ANSWERED\|UNANSWERED\|…&q=&page=&pageSize=` — números com situação, tentativas, última tentativa, conversa (s), card e, para quem atendeu, `call` (a ligação no histórico, no formato de `/v1/panel/calls/:id`, achada pelo número e horário até 10 min; só no escopo de `view_cdr`) para ouvir, baixar, ver a transcrição e anotar no CRM pelas rotas de Chamadas |
 | POST | `/v1/dialer/campaigns/:id/start` | Inicia/continua. Confere ramal ainda vinculado, um disparo por ramal, números na fila, API do PBX e, com card, token do Comunic Chat + `send_to_crm` (e `play_recording`/`download_recording` para transcrição/áudio). Quem inicia é o dono das anotações no CRM |
 | POST | `/v1/dialer/campaigns/:id/pause` | Para depois da ligação atual (chamada ainda tocando é desligada e o número volta para a fila) |
 | POST | `/v1/dialer/campaigns/:id/retry` | "Ligar de novo para quem não atendeu": `NO_ANSWER`, `ERROR`, `INTERRUPTED` → `PENDING` |

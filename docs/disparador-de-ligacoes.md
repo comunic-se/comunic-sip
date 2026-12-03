@@ -56,7 +56,10 @@ Substitui o **Comunic Shot** (`Disparador de ligações/ComunicShot`, Python loc
    existe anotar no card os dados da chamada, o áudio e a transcrição quando a ligação entra
    no histórico do PBX.
 5. **Relatório:** por número — situação, tentativas, horário, duração da conversa, card
-   criado, erro. Exporta CSV (todos ou só quem não atendeu).
+   criado, erro — e, para quem atendeu, Transcrição, Ouvir, Baixar e CRM (as ações da tela
+   Chamadas, pela ligação achada no histórico). Exporta CSV (todos ou só quem não atendeu).
+   O histórico não se apaga: números não são removidos e só se exclui campanha que ainda
+   não discou ninguém.
 6. **Reinício do servidor:** campanhas em andamento continuam sozinhas; o número que estava
    sendo discado vira "Interrompido" (não é religado sozinho, para não ligar duas vezes).
 

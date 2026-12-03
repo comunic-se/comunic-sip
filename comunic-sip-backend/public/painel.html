@@ -158,12 +158,7 @@
   .dz-live .cur{margin-left:auto;text-align:right}
   .dz-pulse{width:12px;height:12px;border-radius:999px;background:var(--faint);flex:0 0 auto}
   .dz-pulse.on{background:var(--green-bright);box-shadow:0 0 0 4px var(--green-soft)} .dz-pulse.wait{background:var(--amber);box-shadow:0 0 0 4px var(--amber-soft)} .dz-pulse.err{background:var(--red);box-shadow:0 0 0 4px var(--red-soft)}
-  .grid-dz{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:16px;align-items:start}
-  .dz-log #dz-log{padding:8px 14px 14px;display:grid;gap:8px;max-height:520px;overflow-y:auto}
-  .dz-log .ln{font-size:12.5px;line-height:1.4} .dz-log .ln .t{color:var(--faint);font-variant-numeric:tabular-nums;margin-right:6px}
-  .dz-log .ln.ok{color:#15803d} .dz-log .ln.warn{color:#b45309} .dz-log .ln.error{color:var(--red)}
   .badge.err{background:var(--red-soft);color:var(--red)} .badge.run{background:var(--blue-soft);color:var(--blue-dark)}
-  @media (max-width:1100px){.grid-dz{grid-template-columns:1fr}}
   /* hidden sempre vence (display:flex anularia o atributo) */
   [hidden]{display:none!important}
   .role-tag{display:inline-block;border-radius:999px;padding:2px 9px;font-size:11.5px;font-weight:600;background:var(--line);color:var(--muted)}
@@ -409,13 +404,10 @@
               <div class="tabs" id="dz-filter"><button class="tab active" data-f="">Todos</button><button class="tab" data-f="PENDING">Na fila</button><button class="tab" data-f="ANSWERED">Atenderam</button><button class="tab" data-f="UNANSWERED">Não atenderam</button></div>
               <div class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"/></svg><input id="dz-q" placeholder="Número ou nome…" autocomplete="off" /></div>
             </div>
-            <div class="grid-dz">
-              <div class="card">
-                <table><thead><tr><th>Número</th><th>Nome</th><th>Situação</th><th class="num">Tentativas</th><th>Última tentativa</th><th class="num">Conversa</th><th>Card</th><th></th></tr></thead>
-                <tbody id="dz-trows"></tbody></table>
-                <div class="pager" style="padding:0 14px 12px"><span class="muted" id="dz-tcount"></span><div class="spacer"></div><button class="act" id="dz-prev">Anterior</button><button class="act" id="dz-next">Próxima</button></div>
-              </div>
-              <div class="card dz-log"><div class="chart-title" style="padding:14px 14px 0">Acontecendo agora</div><div id="dz-log"></div></div>
+            <div class="card" style="overflow-x:auto">
+              <table><thead><tr><th>Número</th><th>Nome</th><th>Situação</th><th class="num">Tentativas</th><th>Última tentativa</th><th class="num">Conversa</th><th>Card</th><th style="text-align:right" id="dz-act-th">Ligação</th></tr></thead>
+              <tbody id="dz-trows"></tbody></table>
+              <div class="pager" style="padding:0 14px 12px"><span class="muted" id="dz-tcount"></span><div class="spacer"></div><button class="act" id="dz-prev">Anterior</button><button class="act" id="dz-next">Próxima</button></div>
             </div>
           </div>
           <div class="appmsg err" id="dz-msg"></div>
@@ -1810,7 +1802,6 @@ async function dzRefresh(){
   const reached=k.answered+k.noAnswer;
   $('#dz-kpis').innerHTML=[['Números',k.total,''],['Na fila',k.pending,''],['Atenderam',k.answered,pct(k.answered)+' da lista'],['Não atenderam',k.noAnswer+k.interrupted,pct(k.noAnswer+k.interrupted)+' da lista'],['Erros',k.error,''],['Taxa de atendimento',reached?Math.round(100*k.answered/reached)+'%':'—','das ligações que saíram']]
     .map(([a,b,s])=>'<div class="kpi"><div class="l">'+a+'</div><div class="v">'+b+'</div>'+(s?'<div class="s">'+s+'</div>':'')+'</div>').join('');
-  $('#dz-log').innerHTML=(l.log&&l.log.length)?l.log.map(x=>'<div class="ln '+x.kind+'"><span class="t">'+new Date(x.at).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit',second:'2-digit'})+'</span>'+esc(x.text)+'</div>').join(''):'<div class="muted" style="font-size:12.5px">Nada por enquanto.</div>';
   await dzTargets();
 }
 
@@ -1826,7 +1817,7 @@ function dzActions(c){
   h+=b('dza-csv','Relatório (CSV)');
   if(dzUnans(k)) h+=b('dza-csv-n','Não atendidos (CSV)');
   if(w&&!run) h+=b('dza-edit','Editar');
-  if(w&&!run) h+=b('dza-del','Excluir','act danger');
+  if(w&&!run&&!(k.answered+dzUnans(k)+k.dialing)) h+=b('dza-del','Excluir','act danger','Só campanhas que ainda não discaram nenhum número');
   if(box.dataset.sig===h) return; // não recria os botões a cada atualização (perderia o clique)
   box.dataset.sig=h; box.innerHTML=h;
   const on=(id,fn)=>{const e=$('#'+id); if(e) e.onclick=fn;};
@@ -1852,7 +1843,9 @@ async function dzTargets(){
   const q=$('#dz-q').value.trim(); if(q) qs.set('q',q);
   const r=await api('/v1/dialer/campaigns/'+id+'/targets?'+qs);
   if(DZ_CUR!==id) return;
-  DZ_TOTAL=r.total; const w=DZ_C&&DZ_C.canWrite;
+  DZ_TOTAL=r.total;
+  // Mesmas ações e permissões da tela Chamadas (as funções de lá leem CH_CAN).
+  CH_CAN={play:can('play_recording'),download:can('download_recording'),crm:can('send_to_crm')};
   const rows=$('#dz-trows');
   $('#dz-tcount').textContent=r.total?((r.page-1)*r.pageSize+1)+'–'+Math.min(r.total,r.page*r.pageSize)+' de '+r.total:'';
   $('#dz-prev').disabled=r.page<=1; $('#dz-next').disabled=r.page*r.pageSize>=r.total;
@@ -1861,9 +1854,12 @@ async function dzTargets(){
     '<td>'+dzBadge(DZ_T,t.status)+(t.detail&&t.status!=='ANSWERED'?'<div class="u-sub">'+esc(t.detail)+'</div>':'')+'</td>'+
     '<td class="num">'+t.attempts+'</td><td>'+esc(dzDT(t.lastAt))+'</td><td class="num">'+(t.status==='ANSWERED'?dzSec(t.talkSeconds):'—')+'</td>'+
     '<td>'+(t.cardKey?'<span class="badge ok">#'+esc(t.cardKey)+'</span>':t.cardError?'<span class="badge err" title="'+esc(t.cardError)+'">Não criado</span>':'<span class="muted">—</span>')+'</td>'+
-    '<td style="text-align:right">'+(w&&t.status!=='DIALING'?'<button class="act danger" data-del="'+esc(t.id)+'" title="Tirar este número da campanha">×</button>':'')+'</td></tr>').join('');
-  rows.querySelectorAll('[data-del]').forEach(bt=>bt.onclick=async()=>{
-    try{ await api('/v1/dialer/campaigns/'+DZ_CUR+'/targets/'+bt.dataset.del,{method:'DELETE'}); await dzRefresh(); }catch(e){$('#dz-msg').textContent=e.message;}
+    '<td><div class="row-actions">'+dzCallActs(t)+'</div></td></tr>').join('');
+  r.items.forEach((t,i)=>{
+    const c=t.call, tr=rows.children[i]; if(!c||!tr) return;
+    const on=(sel,fn)=>{const e=tr.querySelector(sel); if(e) e.onclick=()=>fn(e);};
+    on('.act-tr',()=>openTranscript(c)); on('.act-play',()=>playRecording(c));
+    on('.act-dl',(e)=>downloadRecording(c,e)); on('.act-crm',()=>openCrm(c));
   });
 }
 document.querySelectorAll('#dz-filter .tab').forEach(t=>t.onclick=()=>{
@@ -1872,6 +1868,18 @@ document.querySelectorAll('#dz-filter .tab').forEach(t=>t.onclick=()=>{
 $('#dz-q').oninput=()=>{ clearTimeout(DZ_QT); DZ_QT=setTimeout(()=>{DZ_PAGE=1;dzTargets().catch(()=>{});},300); };
 $('#dz-prev').onclick=()=>{ if(DZ_PAGE>1){DZ_PAGE--;dzTargets().catch(()=>{});} };
 $('#dz-next').onclick=()=>{ DZ_PAGE++; dzTargets().catch(()=>{}); };
+
+/* Ações da ligação (iguais às de Chamadas). Atendeu e ainda não entrou no histórico do PBX: aviso. */
+function dzCallActs(t){
+  if(t.status!=='ANSWERED') return '<span class="muted" style="font-size:12px">—</span>';
+  const c=t.call;
+  if(!c) return '<span class="muted" style="font-size:12px" title="A ligação aparece aqui quando entra no histórico do PBX (alguns minutos) e se você puder ver chamadas">Aguardando histórico</span>';
+  const h=(c.hasTranscript&&CH_CAN.play?'<button class="act act-tr" title="Transcrição e resumo da IA do PBX">'+TR_ICON+'Transcrição</button>':'')+
+    (c.hasRecording&&CH_CAN.play?'<button class="act act-play" title="Ouvir">'+PLAY_ICON+'Ouvir</button>':'')+
+    (c.hasRecording&&CH_CAN.download?'<button class="act act-dl" title="Baixar esta gravação">'+DL_ICON+'Baixar</button>':'')+
+    (CH_CAN.crm?'<button class="act act-crm" title="Anotar esta ligação num card do CRM">'+CRM_ICON+'CRM</button>':'');
+  return h||'<span class="muted" style="font-size:12px">—</span>';
+}
 
 async function dzDownload(qs){
   $('#dz-msg').textContent='';
