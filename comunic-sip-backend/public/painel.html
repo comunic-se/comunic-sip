@@ -86,6 +86,7 @@
   .act.danger:hover{border-color:var(--red);color:var(--red)}
   .status{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600}
   .dot{width:8px;height:8px;border-radius:999px;background:var(--faint)} .dot.on{background:var(--green-bright)} .dot.off{background:#f59e0b}
+  .dot.busy{background:#dc2626} .dot.away{background:#ea580c} .dot.gray{background:#94a3b8}
   .status.unlinked{color:var(--muted);font-weight:500}
   .empty-state{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;color:var(--muted);padding:56px 24px}
   .empty-state svg{width:56px;height:56px;color:var(--faint);margin-bottom:14px}
@@ -291,7 +292,7 @@
               <div class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"/></svg><input id="ram-search" placeholder="Buscar usuário…" autocomplete="off" /></div>
               <select class="field fsel" id="ram-group" hidden><option value="">Todos os grupos</option></select>
               <select class="field fsel" id="ram-profile"><option value="">Todas as funções</option></select>
-              <select class="field fsel" id="ram-status"><option value="">Todos os status</option><option value="online">Conectado</option><option value="offline">Desconectado</option><option value="unlinked">Desvinculado</option></select>
+              <select class="field fsel" id="ram-status"><option value="">Todos os status</option><option value="online">Conectado (qualquer status)</option><option value="offline">Desconectado</option><option value="unlinked">Desvinculado</option></select>
               <div class="spacer"></div>
               <span class="muted" id="ram-ranges" style="font-size:12.5px"></span>
             </div>
@@ -1012,12 +1013,18 @@ async function saveRule(type,id,perm,value,sel){
     renderUserDlg();
   }catch(e){ if(sel) sel.disabled=false; $('#du-msg').textContent=e.message; renderUserDlg(); }
 }
-/* Status do ramal: Conectado (extensão registrada) · Desconectado · Desvinculado (sem ramal) */
+/* Status do ramal: Disponível (verde) · Ocupado (vermelho) · Ausente/Em pausa (laranja)
+   · Desconectado (cinza) · Desvinculado (sem ramal). Vem da extensão do atendente. */
+const MODE_HTML={available:['on','Disponível'],busy:['busy','Ocupado'],away:['away','Ausente'],paused:['away','Em pausa']};
 function statusHtml(u){
   if(!u.extension) return '<span class="status unlinked"><span class="dot"></span>Desvinculado</span>';
-  if(u.status==='online') return '<span class="status"><span class="dot on"></span>Conectado</span>';
+  if(u.status==='online'){
+    const m=MODE_HTML[u.mode]||MODE_HTML.available;
+    const why=u.mode==='paused'&&u.reason?' · '+esc(u.reason):'';
+    return '<span class="status"><span class="dot '+m[0]+'"></span>'+m[1]+why+'</span>';
+  }
   const seen=u.lastSeen?' title="Último sinal: '+new Date(u.lastSeen).toLocaleString('pt-BR')+'"':' title="A extensão ainda não deu sinal desde que o servidor iniciou"';
-  return '<span class="status"'+seen+'><span class="dot off"></span>Desconectado</span>';
+  return '<span class="status"'+seen+'><span class="dot gray"></span>Desconectado</span>';
 }
 // Atualiza só a coluna Status a cada 30 s enquanto a tela Ramais está aberta.
 setInterval(async()=>{

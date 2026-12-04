@@ -12,10 +12,29 @@
     <header class="appbar">
       <img class="appbar-logo" src="logo-comunic.svg" alt="Comunic Chat" />
       <div class="appbar-right">
-        <div class="status-pill">
-          <span id="status-dot" class="dot dot--idle"></span>
-          <span class="appbar-title" id="appbar-title"></span>
-          <span class="appbar-sub" id="status-sub">Desconectado</span>
+        <div class="pres-wrap">
+          <button type="button" class="status-pill pres--offline" id="presence-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="presence-menu" title="Alterar status do ramal">
+            <span id="status-dot" class="dot dot--offline"></span>
+            <span class="appbar-title" id="appbar-title"></span>
+            <span class="appbar-sub" id="status-sub">Desconectado</span>
+            <svg class="pres-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19.5 8.25l-7.5 7.5-7.5-7.5"/></svg>
+          </button>
+          <!-- Menu de status: Disponível / Ausente / Em pausa (manual); Ocupado e Desconectado mudam sozinhos -->
+          <div class="pres-menu" id="presence-menu" role="menu" aria-label="Status do ramal" hidden>
+            <div class="pres-head">Seu status</div>
+            <div id="pres-options"></div>
+            <div id="pres-reasons" class="pres-reasons" hidden></div>
+            <div class="pres-sep"></div>
+            <div class="pres-head">Mudam sozinhos</div>
+            <div class="pres-auto"><span class="dot dot--busy"></span><span class="pres-txt"><b>Ocupado</b><small>Chamando ou em ligação</small></span><em>AUTO</em></div>
+            <div class="pres-auto"><span class="dot dot--offline"></span><span class="pres-txt"><b>Desconectado</b><small>Ramal fora do ar ou fora do ramal</small></span><em>AUTO</em></div>
+            <div class="pres-sep"></div>
+            <button type="button" id="pres-logout" class="pres-logout" role="menuitem">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15.75 9V5.25A2.25 2.25 0 0013.5 3h-6a2.25 2.25 0 00-2.25 2.25v13.5A2.25 2.25 0 007.5 21h6a2.25 2.25 0 002.25-2.25V15m3 0l3-3m0 0l-3-3m3 3H9"/></svg>
+              <span id="pres-logout-label">Sair do ramal</span>
+            </button>
+            <p id="pres-msg" class="pres-msg" hidden></p>
+          </div>
         </div>
       <button class="icon-btn" id="settings-btn" title="Ajustes" aria-label="Ajustes">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9.594 3.94c.09-.542.56-.94 1.11-.94h2.593c.55 0 1.02.398 1.11.94l.213 1.281c.063.374.313.686.645.87.074.04.147.083.22.127.325.196.72.257 1.075.124l1.217-.456a1.125 1.125 0 011.37.49l1.296 2.247a1.125 1.125 0 01-.26 1.431l-1.003.827c-.293.24-.438.613-.431.992a6.759 6.759 0 010 .255c-.007.378.138.75.43.99l1.005.828c.424.35.534.954.26 1.43l-1.298 2.247a1.125 1.125 0 01-1.369.491l-1.217-.456c-.355-.133-.75-.072-1.076.124a6.57 6.57 0 01-.22.128c-.331.183-.581.495-.644.869l-.213 1.28c-.09.543-.56.941-1.11.941h-2.594c-.55 0-1.02-.398-1.11-.94l-.213-1.281c-.062-.374-.312-.686-.644-.87a6.52 6.52 0 01-.22-.127c-.325-.196-.72-.257-1.076-.124l-1.217.456a1.125 1.125 0 01-1.369-.49l-1.297-2.247a1.125 1.125 0 01.26-1.431l1.004-.827c.292-.24.437-.613.43-.992a6.932 6.932 0 010-.255c.007-.378-.138-.75-.43-.99l-1.004-.828a1.125 1.125 0 01-.26-1.43l1.297-2.247a1.125 1.125 0 011.37-.491l1.216.456c.356.133.751.072 1.076-.124.072-.044.146-.087.22-.128.332-.183.582-.495.644-.869l.214-1.281z"/><path d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
@@ -39,7 +58,18 @@
     <main>
       <!-- TECLADO -->
       <section class="view" id="view-teclado">
-        <input id="dial-input" class="dial-display" type="tel" inputmode="tel" placeholder="" autocomplete="off" autofocus />
+        <div class="dial-top">
+          <label for="dial-input" class="dial-label">Número ou ramal</label>
+          <div class="dial-row">
+            <span class="dial-spacer" aria-hidden="true"></span>
+            <input id="dial-input" class="dial-display" type="tel" inputmode="tel" placeholder="" autocomplete="off" autofocus />
+            <button id="backspace-btn" class="backspace-btn" aria-label="Apagar (segure para limpar tudo)" title="Apagar · segure para limpar">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9.75L14.25 12m0 0l2.25 2.25M14.25 12l2.25-2.25M14.25 12L12 14.25m-2.58 4.92l-6.374-6.375a1.125 1.125 0 010-1.59L9.42 4.83c.21-.211.497-.33.795-.33H19.5a2.25 2.25 0 012.25 2.25v10.5a2.25 2.25 0 01-2.25 2.25h-9.284c-.298 0-.585-.119-.795-.33z"/></svg>
+          </button>
+          </div>
+          <button type="button" id="dial-match" class="dial-match" hidden></button>
+        </div>
+        <div class="dial-fill" aria-hidden="true"></div>
         <div class="keypad">
           <button class="key" data-k="1"><b>1</b><s></s></button>
           <button class="key" data-k="2"><b>2</b><s>ABC</s></button>
@@ -55,13 +85,13 @@
           <button class="key" data-k="#"><b>#</b><s></s></button>
         </div>
         <div class="dial-actions">
-          <span class="dial-spacer" aria-hidden="true"></span>
+          <button id="paste-btn" class="backspace-btn" aria-label="Colar número" title="Colar número">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M15.666 3.888A2.25 2.25 0 0013.5 2.25h-3c-1.03 0-1.9.693-2.166 1.638m7.332 0c.055.194.084.4.084.612v0a.75.75 0 01-.75.75H9a.75.75 0 01-.75-.75v0c0-.212.03-.418.084-.612m7.332 0c.646.049 1.288.11 1.927.184 1.1.128 1.907 1.077 1.907 2.185V19.5a2.25 2.25 0 01-2.25 2.25H6.75A2.25 2.25 0 014.5 19.5V6.257c0-1.108.806-2.057 1.907-2.185a48.208 48.208 0 011.927-.184"/></svg>
+          </button>
           <button id="call-btn" class="call-fab" aria-label="Ligar">
             <svg viewBox="0 0 24 24" fill="currentColor"><path d="M1.5 4.5a3 3 0 013-3h1.372c.86 0 1.61.586 1.819 1.42l1.105 4.423a1.875 1.875 0 01-.694 1.955l-1.293.97c-.135.101-.164.249-.126.352a11.285 11.285 0 006.697 6.697c.103.038.25.009.352-.126l.97-1.293a1.875 1.875 0 011.955-.694l4.423 1.105c.834.209 1.42.959 1.42 1.82V19.5a3 3 0 01-3 3h-2.25C8.552 22.5 1.5 15.448 1.5 6.75V4.5z"/></svg>
           </button>
-          <button id="backspace-btn" class="backspace-btn" aria-label="Apagar (segure para limpar tudo)" title="Apagar · segure para limpar">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9.75L14.25 12m0 0l2.25 2.25M14.25 12l2.25-2.25M14.25 12L12 14.25m-2.58 4.92l-6.374-6.375a1.125 1.125 0 010-1.59L9.42 4.83c.21-.211.497-.33.795-.33H19.5a2.25 2.25 0 012.25 2.25v10.5a2.25 2.25 0 01-2.25 2.25h-9.284c-.298 0-.585-.119-.795-.33z"/></svg>
-          </button>
+          <span class="dial-spacer" aria-hidden="true"></span>
         </div>
         <p id="dialer-msg" class="dial-msg"></p>
       </section>
@@ -72,33 +102,31 @@
           <div class="seg" role="tablist"><button class="seg-btn ct-mode active" data-cmode="contatos">Contatos</button><button class="seg-btn ct-mode" data-cmode="ramais">Ramais</button></div>
         </div>
         <div class="ct-top">
-          <input id="ct-search" class="field" type="text" placeholder="Buscar contato…" autocomplete="off" />
+          <div class="search">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"/></svg>
+            <input id="ct-search" class="field search-input" type="text" placeholder="Buscar contato…" autocomplete="off" />
+          </div>
           <button id="ct-new" class="ct-add" title="Novo contato" aria-label="Novo contato"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
         </div>
         <div id="ct-list" class="ct-list"></div>
         <div id="ext-list" class="ct-list" hidden></div>
-        <div id="ct-form" class="ct-form" hidden>
-          <div class="ct-form-title" id="ct-form-title">Novo contato</div>
-          <input id="ct-name" class="field" placeholder="Nome" autocomplete="off" />
-          <input id="ct-phone" class="field" type="tel" inputmode="tel" placeholder="Telefone (com DDD)" autocomplete="off" />
-          <input id="ct-email" class="field" type="email" placeholder="E-mail (opcional)" autocomplete="off" />
-          <div class="actions" style="margin-top:4px">
-            <button id="ct-save" class="btn btn--primary" style="margin-top:0">Salvar</button>
-            <button id="ct-cancel" class="btn btn--hangup">Cancelar</button>
-          </div>
-          <p id="ct-msg" class="dial-msg" style="text-align:left"></p>
-        </div>
       </section>
 
       <!-- HISTÓRICO -->
       <section class="view" id="view-historico" hidden>
+        <div class="hist-filters" role="group" aria-label="Filtrar chamadas">
+          <button type="button" class="hist-chip active" data-hf="all" aria-pressed="true">Todas</button>
+          <button type="button" class="hist-chip" data-hf="missed" aria-pressed="false">Perdidas<span id="hf-missed-n"></span></button>
+          <button type="button" class="hist-chip" data-hf="inbound" aria-pressed="false">Recebidas</button>
+          <button type="button" class="hist-chip" data-hf="outbound" aria-pressed="false">Realizadas</button>
+        </div>
         <div id="history-list" class="hist-list"></div>
       </section>
 
       <!-- FILAS (só as filas em que o atendente é agente; só mexe no próprio ramal) -->
       <section class="view" id="view-filas" hidden>
         <div class="fq-me">
-          <div class="fq-me-head"><span id="fq-me-dot" class="dot dot--idle"></span><span id="fq-me-text" class="fq-me-text">Carregando…</span></div>
+          <div class="fq-me-head"><span id="fq-me-dot" class="dot dot--offline"></span><span id="fq-me-text" class="fq-me-text">Carregando…</span></div>
           <div class="fq-me-row" id="fq-pause-row" hidden>
             <select id="fq-reason" class="field"></select>
             <button id="fq-pause" class="fq-btn">Pausar</button>
@@ -151,6 +179,44 @@
         <div class="set-about" id="about"></div>
       </section>
 
+      <!-- OVERLAY: NOVO / EDITAR CONTATO (abre por cima da lista, sem rolar a página) -->
+      <div class="overlay ct-sheet" id="ct-form" hidden>
+        <div class="sheet-head">
+          <button id="ct-back" class="sheet-back" type="button" title="Voltar" aria-label="Voltar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M15.75 19.5L8.25 12l7.5-7.5"/></svg></button>
+          <div class="sheet-title" id="ct-form-title">Novo contato</div>
+          <span class="sheet-spacer" aria-hidden="true"></span>
+        </div>
+        <div class="sheet-body">
+          <div class="sheet-hero">
+            <div class="sheet-avatar av" id="ct-avatar"></div>
+            <div class="sheet-hero-text">
+              <div class="sheet-hero-name" id="ct-hero-name">Novo contato</div>
+              <div class="sheet-hero-sub" id="ct-hero-sub">Salvo nos contatos do Comunic Chat</div>
+            </div>
+          </div>
+          <p id="ct-note" class="sheet-note" hidden></p>
+          <div class="sheet-card">
+            <label class="sheet-field">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z"/></svg>
+              <span class="sheet-field-main"><span class="sheet-label">Nome</span><input id="ct-name" placeholder="Nome do contato" autocomplete="off" /></span>
+            </label>
+            <label class="sheet-field">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.25 6.75c0 8.284 6.716 15 15 15h2.25a2.25 2.25 0 002.25-2.25v-1.372c0-.516-.351-.966-.852-1.091l-4.423-1.106c-.44-.11-.902.055-1.173.417l-.97 1.293c-.282.376-.769.542-1.21.38a12.035 12.035 0 01-7.143-7.143c-.162-.441.004-.928.38-1.21l1.293-.97c.363-.271.527-.734.417-1.173L6.963 3.102a1.125 1.125 0 00-1.091-.852H4.5A2.25 2.25 0 002.25 4.5v2.25z"/></svg>
+              <span class="sheet-field-main"><span class="sheet-label">Telefone</span><input id="ct-phone" type="tel" inputmode="tel" placeholder="DDD + número" autocomplete="off" /></span>
+            </label>
+            <label class="sheet-field">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M21.75 6.75v10.5a2.25 2.25 0 01-2.25 2.25h-15a2.25 2.25 0 01-2.25-2.25V6.75m19.5 0A2.25 2.25 0 0019.5 4.5h-15a2.25 2.25 0 00-2.25 2.25m19.5 0v.243a2.25 2.25 0 01-1.07 1.916l-7.5 4.615a2.25 2.25 0 01-2.36 0L3.32 8.91a2.25 2.25 0 01-1.07-1.916V6.75"/></svg>
+              <span class="sheet-field-main"><span class="sheet-label">E-mail <i>(opcional)</i></span><input id="ct-email" type="email" placeholder="nome@empresa.com" autocomplete="off" /></span>
+            </label>
+          </div>
+          <p id="ct-msg" class="sheet-msg"></p>
+        </div>
+        <div class="sheet-foot">
+          <button id="ct-cancel" class="btn btn--ghost" type="button">Cancelar</button>
+          <button id="ct-save" class="btn btn--primary" type="button">Salvar</button>
+        </div>
+      </div>
+
       <!-- OVERLAY: CHAMADA RECEBIDA -->
       <div class="overlay" id="incoming-view" hidden>
         <div class="call-band">
@@ -159,20 +225,23 @@
           <span id="inc-dz" class="call-dz" hidden></span>
           <span class="call-sub">Chamada recebida</span>
         </div>
-        <div class="actions">
-          <button id="answer-btn" class="btn btn--call">Atender</button>
-          <button id="reject-btn" class="btn btn--hangup">Recusar</button>
+        <div class="ring-fill" aria-hidden="true"></div>
+        <div class="ring-actions">
+          <button id="reject-btn" class="ring-btn ring-btn--reject"><span class="ring-circle"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M1.5 4.5a3 3 0 013-3h1.372c.86 0 1.61.586 1.819 1.42l1.105 4.423a1.875 1.875 0 01-.694 1.955l-1.293.97c-.135.101-.164.249-.126.352a11.285 11.285 0 006.697 6.697c.103.038.25.009.352-.126l.97-1.293a1.875 1.875 0 011.955-.694l4.423 1.105c.834.209 1.42.959 1.42 1.82V19.5a3 3 0 01-3 3h-2.25C8.552 22.5 1.5 15.448 1.5 6.75V4.5z" transform="rotate(135 12 12)"/></svg></span>Recusar</button>
+          <button id="answer-btn" class="ring-btn ring-btn--answer"><span class="ring-circle"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M1.5 4.5a3 3 0 013-3h1.372c.86 0 1.61.586 1.819 1.42l1.105 4.423a1.875 1.875 0 01-.694 1.955l-1.293.97c-.135.101-.164.249-.126.352a11.285 11.285 0 006.697 6.697c.103.038.25.009.352-.126l.97-1.293a1.875 1.875 0 011.955-.694l4.423 1.105c.834.209 1.42.959 1.42 1.82V19.5a3 3 0 01-3 3h-2.25C8.552 22.5 1.5 15.448 1.5 6.75V4.5z"/></svg></span>Atender</button>
         </div>
       </div>
 
       <!-- OVERLAY: EM CHAMADA -->
       <div class="overlay" id="incall-view" hidden>
-        <div class="call-band">
-          <div class="call-avatar" id="ic-avatar">?</div>
-          <span id="ic-number" class="call-number"></span>
-          <span id="ic-dz" class="call-dz" hidden></span>
-          <span id="ic-status" class="call-sub"></span>
+        <div class="call-band call-band--live">
+          <span id="ic-status" class="call-sub call-sub--live"></span>
           <span id="ic-timer" class="timer"></span>
+          <div class="ic-who">
+            <div class="call-avatar" id="ic-avatar">?</div>
+            <span id="ic-number" class="call-number"></span>
+          </div>
+          <span id="ic-dz" class="call-dz" hidden></span>
         </div>
         <div class="ctrl-grid" id="ctrl-grid">
           <button id="mute-btn" class="ctrl">
@@ -191,7 +260,12 @@
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7.5 21 3 16.5m0 0L7.5 12M3 16.5h13.5m0-13.5L21 7.5m0 0L16.5 12M21 7.5H7.5"/></svg>
             <span>Transferir</span>
           </button>
+          <button id="crm-btn" class="ctrl crm-btn" title="Vincular esta ligação a um card do CRM" hidden>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6.429 9.75L2.25 12l4.179 2.25m0-4.5l5.571 3 5.571-3m-11.142 0L2.25 7.5 12 2.25l9.75 5.25-4.179 2.25m0 0L21.75 12l-4.179 2.25m0 0l4.179 2.25L12 21.75 2.25 16.5l4.179-2.25m11.142 0l-5.571 3-5.571-3"/></svg>
+            <span id="crm-btn-label">CRM</span>
+          </button>
         </div>
+        <div class="ic-fill" aria-hidden="true"></div>
         <div id="dtmf-pad" class="dtmf" hidden></div>
         <div id="transfer-panel" class="transfer" hidden>
           <div class="xfer-head">
@@ -212,11 +286,7 @@
           </div>
         </div>
         <div class="actions" id="incall-actions">
-          <button id="crm-btn" class="btn btn--ghost crm-btn" title="Vincular esta ligação a um card do CRM" hidden>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4.5v15m6-15v15M3.75 4.5h16.5a.75.75 0 01.75.75v13.5a.75.75 0 01-.75.75H3.75a.75.75 0 01-.75-.75V5.25a.75.75 0 01.75-.75z"/></svg>
-            <span id="crm-btn-label">CRM</span>
-          </button>
-          <button id="hangup-btn" class="btn btn--hangup">Desligar</button>
+          <button id="hangup-btn" class="btn btn--hangup btn--end"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M1.5 4.5a3 3 0 013-3h1.372c.86 0 1.61.586 1.819 1.42l1.105 4.423a1.875 1.875 0 01-.694 1.955l-1.293.97c-.135.101-.164.249-.126.352a11.285 11.285 0 006.697 6.697c.103.038.25.009.352-.126l.97-1.293a1.875 1.875 0 011.955-.694l4.423 1.105c.834.209 1.42.959 1.42 1.82V19.5a3 3 0 01-3 3h-2.25C8.552 22.5 1.5 15.448 1.5 6.75V4.5z" transform="rotate(135 12 12)"/></svg>Encerrar</button>
         </div>
         <!-- Modo consulta: concluir ou voltar ao cliente -->
         <div class="actions" id="consult-actions" hidden>
@@ -276,7 +346,7 @@
       </button>
       <button class="tab" data-tab="historico">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6v6h4.5M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
-        <span>Histórico</span>
+        <span>Recentes</span><span id="tab-missed" class="tab-badge" hidden></span>
       </button>
       <button class="tab" data-tab="filas" id="tab-filas" hidden>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8.25 6.75h12M8.25 12h12m-12 5.25h12M3.75 6.75h.007v.008H3.75V6.75zm.375 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zM3.75 12h.007v.008H3.75V12zm.375 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm-.375 5.25h.007v.008H3.75v-.008zm.375 0a.375.375 0 11-.75 0 .375.375 0 01.75 0z"/></svg>

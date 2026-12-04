@@ -5,19 +5,26 @@ import type { FastifyInstance } from 'fastify';
 import { prisma } from './db.js';
 import { requireAuth, type PanelToken } from './auth.js';
 import { listAgentsCached } from './helena-admin.js';
-import { getPresence, setPresence } from './presence.js';
+import { getPresence, setPresence, PRESENCE_MODES, type PresenceMode } from './presence.js';
 import { LIMITS } from './rate-limit.js';
 
 export async function registerDirectoryRoutes(app: FastifyInstance): Promise<void> {
-  // Batimento da extensão: { status: 'online' | 'offline' }. Só vale para o próprio usuário.
+  // Batimento da extensão: { status: 'online' | 'offline', mode?, reason? }. Só vale para o próprio usuário.
+  // mode: available · busy (em ligação) · away · paused. Extensão antiga não manda: vale available.
   app.post('/v1/presence', { preHandler: requireAuth(), config: LIMITS.presence }, async (req, reply) => {
     const user = req.user as PanelToken;
-    const status = (req.body as any)?.status;
+    const body = (req.body ?? {}) as { status?: unknown; mode?: unknown; reason?: unknown };
+    const status = body.status;
     if (status !== 'online' && status !== 'offline') return reply.code(400).send({ error: 'status inválido' });
+    if (body.mode !== undefined && !PRESENCE_MODES.includes(body.mode as PresenceMode)) {
+      return reply.code(400).send({ error: 'mode inválido' });
+    }
+    const mode = body.mode as PresenceMode | undefined;
+    const reason = typeof body.reason === 'string' && mode === 'paused' ? body.reason.slice(0, 60) : undefined;
     const link = await prisma.extensionLink.findUnique({
       where: { companyId_helenaUserId: { companyId: user.companyId, helenaUserId: user.userId } },
     });
-    setPresence(user.companyId, user.userId, status, link?.extensionNumber);
+    setPresence(user.companyId, user.userId, status, link?.extensionNumber, mode, reason);
     // Ramal vinculado agora: a extensão compara com o que está registrado e troca/desconecta
     // sozinha quando o vínculo muda no painel.
     return { ok: true, extension: link?.extensionNumber ?? null };
@@ -45,6 +52,8 @@ export async function registerDirectoryRoutes(app: FastifyInstance): Promise<voi
         me: l.helenaUserId === user.userId,
         // Conectado = extensão registrada no PBX há pouco (mesma regra do painel).
         status: getPresence(company.id, l.helenaUserId).status,
+        // Disponível · Ocupado · Ausente · Em pausa (só quando conectado)
+        mode: getPresence(company.id, l.helenaUserId).mode ?? null,
       }))
       .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
     return { items };
