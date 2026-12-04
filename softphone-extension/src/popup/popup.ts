@@ -20,7 +20,6 @@ import {
   DEFAULT_PAUSE_REASONS, DEFAULT_PRESENCE, MANUAL_OPTIONS, PRESENCE_LABEL, effectivePresence, type PresenceView,
 } from '../shared/presence';
 import { DEFAULT_AUDIO, RINGTONES, type AudioSettings, type RingTone } from '../shared/audio';
-import { BUILD_INFO } from '../shared/config';
 import { toDialable, toPbxNumber, looksLikeNumber, formatBR } from '../shared/phone';
 
 const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
@@ -52,6 +51,12 @@ function avatar(name?: string, seed?: string): HTMLElement {
   el.className = 'av';
   paintAvatar(el, name, seed);
   return el;
+}
+
+/** Linhas "fantasma" enquanto a lista carrega (no lugar do "Carregando…"). */
+function skeleton(rows = 5): string {
+  const row = '<div class="sk-row"><span class="sk sk--av"></span><span class="sk-lines"><span class="sk sk--l1"></span><span class="sk sk--l2"></span></span></div>';
+  return `<div class="sk-list" aria-busy="true" aria-label="Carregando">${row.repeat(rows)}</div>`;
 }
 
 const PHONE_SVG =
@@ -98,11 +103,54 @@ let timerInterval: number | undefined;
 
 // Janela própria da extensão (aberta pelo service worker quando o popup não pode abrir).
 // Ela fecha sozinha alguns segundos depois que a chamada termina; o popup normal não.
-const STANDALONE = location.hash.startsWith('#/chamada');
+const CALL_WINDOW = location.hash.startsWith('#/chamada');
+const DETACHED = location.hash.startsWith('#/solta'); // aberta pelo botão "janela solta"
+const STANDALONE = CALL_WINDOW || DETACHED;
 const AUTO_CLOSE_MS = 3000;
 let sawCall = false;
 let closeTimer: number | undefined;
 if (STANDALONE) document.body.classList.add('standalone');
+if (STANDALONE) $('popout-btn').hidden = true;
+$('popout-btn').addEventListener('click', async () => {
+  await chrome.runtime.sendMessage({ target: 'background', type: 'POP_OUT' }).catch(() => null);
+  window.close();
+});
+
+// ---------- Movimento ----------
+// Indicador que desliza até a aba ativa.
+const tabInk = document.querySelector<HTMLElement>('.tab-ink');
+function moveInk(animate = true): void {
+  const active = document.querySelector<HTMLElement>('.tab.active:not([hidden])');
+  if (!tabInk) return;
+  if (!active) { tabInk.style.opacity = '0'; return; }
+  const svg = active.querySelector('svg');
+  const bar = active.parentElement!.getBoundingClientRect();
+  const r = (svg ?? active).getBoundingClientRect();
+  if (!animate) tabInk.style.transition = 'none';
+  tabInk.style.opacity = '1';
+  tabInk.style.width = `${r.width}px`;
+  tabInk.style.height = `${r.height}px`;
+  tabInk.style.transform = `translate(${r.left - bar.left}px, ${r.top - bar.top}px)`;
+  if (!animate) { void tabInk.offsetWidth; tabInk.style.transition = ''; }
+}
+window.addEventListener('resize', () => moveInk(false));
+requestAnimationFrame(() => moveInk(false));
+// A aba Filas aparece/some depois de carregar: reposiciona.
+new MutationObserver(() => moveInk(false)).observe($('tab-filas'), { attributes: true, attributeFilter: ['hidden'] });
+
+// Onda ao tocar em teclas e botões.
+const RIPPLE = '.key, .call-fab, .btn, .dtmf button, .hist-chip, .seg-btn, .ring-circle, .ct-add';
+document.addEventListener('pointerdown', (e) => {
+  const el = (e.target as HTMLElement | null)?.closest<HTMLElement>(RIPPLE);
+  if (!el || (el as HTMLButtonElement).disabled) return;
+  const r = el.getBoundingClientRect();
+  const size = Math.max(r.width, r.height) * 2;
+  const dot = document.createElement('span');
+  dot.className = 'rp';
+  dot.style.cssText = `width:${size}px;height:${size}px;left:${e.clientX - r.left - size / 2}px;top:${e.clientY - r.top - size / 2}px`;
+  el.appendChild(dot);
+  dot.addEventListener('animationend', () => dot.remove());
+});
 
 function autoCloseWindow(state: CallState): void {
   if (!STANDALONE) return;
@@ -110,7 +158,7 @@ function autoCloseWindow(state: CallState): void {
     sawCall = true;
     clearTimeout(closeTimer);
     closeTimer = undefined;
-  } else if (sawCall && closeTimer === undefined && document.getElementById('crm-view')?.hidden !== false) {
+  } else if (CALL_WINDOW && sawCall && closeTimer === undefined && document.getElementById('crm-view')?.hidden !== false) {
     // Com o CRM aberto a janela fica: quem fecha é o "Fechar"/"Pronto" do CRM.
     closeTimer = setTimeout(() => window.close(), AUTO_CLOSE_MS) as unknown as number;
   }
@@ -125,6 +173,7 @@ function showView(name: ViewName): void {
   document.querySelectorAll('.tab').forEach((t) => {
     t.classList.toggle('active', (t as HTMLElement).dataset.tab === name);
   });
+  moveInk();
   if (name === 'historico') { loadHistory(); void chrome.storage.local.set({ [MISSED_SEEN_KEY]: Date.now() }); $('tab-missed').hidden = true; }
   if (name === 'filas') loadQueues();
   if (name === 'contatos') { if (cMode === 'ramais') loadExtensions(); else loadContacts(); }
@@ -361,6 +410,8 @@ function renderHistory(items: HistoryItem[]): void {
     if (it.direction === 'missed') {
       const back = document.createElement('button');
       back.className = 'hist-back';
+      back.title = 'Retornar a ligação';
+      back.setAttribute('aria-label', `Retornar para ${name.textContent}`);
       back.innerHTML = `${PHONE_SVG}<span>Retornar</span>`;
       back.addEventListener('click', () => callNumber(it.number));
       row.append(back);
@@ -399,7 +450,7 @@ document.querySelectorAll<HTMLButtonElement>('.hist-chip').forEach((b) => {
 });
 async function loadHistory(): Promise<void> {
   const list = $('history-list');
-  if (!histLoaded) list.innerHTML = '<div class="empty">Carregando…</div>';
+  if (!histLoaded) list.innerHTML = skeleton(6);
   try {
     const items = (await chrome.runtime.sendMessage({ target: 'offscreen', type: 'GET_HISTORY' })) as
       | HistoryItem[]
@@ -428,6 +479,7 @@ function renderStatus(status: RegStatus, detail?: string): void {
   lastRegStatus = status;
   lastRegDetail = detail;
   appbarTitle.textContent = extensionNumber;
+  $('pres-ext').textContent = extensionNumber ? ` · Ramal ${extensionNumber}` : '';
   renderPresence();
   // Detalhe longo (motivo da falha, "abra o Comunic Chat"…) vai para a faixa abaixo do cabeçalho.
   const note = status === 'registered' ? '' : (detail || (status === 'idle' ? 'Abra o Comunic Chat para conectar o ramal' : ''));
@@ -675,13 +727,28 @@ function action(a: CallAction, digit?: string, arg?: string): void {
 }
 
 // ---------- Teclado ----------
+/** Número longo encolhe a fonte para caber na linha (28px → 18px). */
+function fitDial(): void {
+  const n = dialInput.value.length;
+  dialInput.style.fontSize = n <= 11 ? '' : n <= 14 ? '20px' : n <= 17 ? '17px' : '15px';
+}
+/** O número "pula" de leve a cada dígito. */
+function bumpDial(): void {
+  dialInput.classList.remove('bump');
+  void dialInput.offsetWidth;
+  dialInput.classList.add('bump');
+}
+dialInput.addEventListener('input', fitDial);
+
 document.querySelectorAll('.key').forEach((k) => {
+  k.addEventListener('pointerdown', (e) => e.preventDefault()); // mantém o foco (e o cursor) no número
   k.addEventListener('click', () => {
     const digit = (k as HTMLElement).dataset.k ?? '';
     if (!incallView.hidden) {
       action('dtmf', digit); // em chamada, o teclado manda DTMF
     } else {
       dialInput.value += digit;
+      bumpDial();
       syncBackspace();
     }
   });
@@ -716,7 +783,7 @@ function wireBackspace(btn: HTMLButtonElement, input: HTMLInputElement): () => v
   return sync;
 }
 const syncBackspaceRaw = wireBackspace($<HTMLButtonElement>('backspace-btn'), dialInput);
-const syncBackspace = (): void => { syncBackspaceRaw(); scheduleMatch(); };
+const syncBackspace = (): void => { syncBackspaceRaw(); scheduleMatch(); fitDial(); };
 $('backspace-btn').addEventListener('pointerup', () => setTimeout(scheduleMatch, 0));
 
 // Contato reconhecido abaixo do número (busca nos contatos do Comunic Chat).
@@ -766,6 +833,23 @@ callBtn.addEventListener('click', () => {
   chrome.runtime.sendMessage({ target: 'background', type: 'CALL', number });
 });
 
+document.addEventListener('keydown', (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+  const t = e.target as HTMLElement | null;
+  if (t && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+  if (!/^[0-9*#+]$/.test(e.key) && e.key !== 'Backspace') return;
+  if (document.body.classList.contains('in-call')) {
+    if (!dtmfPad.hidden && e.key !== 'Backspace' && e.key !== '+') { e.preventDefault(); action('dtmf', e.key); }
+    return;
+  }
+  if ($('view-teclado').hidden) return;
+  e.preventDefault();
+  dialInput.value = e.key === 'Backspace' ? dialInput.value.slice(0, -1) : dialInput.value + e.key;
+  if (e.key !== 'Backspace') bumpDial();
+  dialInput.focus();
+  syncBackspace();
+});
+
 // ENTER no teclado liga (com o foco no campo ou numa tecla do teclado).
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Enter' || e.isComposing) return;
@@ -809,12 +893,12 @@ let xferMode: 'pad' | 'dir' = 'pad';
 
 function setXferMode(mode: 'pad' | 'dir'): void {
   xferMode = mode;
-  document.querySelectorAll<HTMLElement>('.seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.xmode === mode));
+  document.querySelectorAll<HTMLElement>('.seg-btn[data-xmode]').forEach((b) => b.classList.toggle('active', b.dataset.xmode === mode));
   $('transfer-pad').hidden = mode !== 'pad';
   transferDir.hidden = mode !== 'dir';
   renderSearch();
 }
-document.querySelectorAll<HTMLElement>('.seg-btn').forEach((b) =>
+document.querySelectorAll<HTMLElement>('.seg-btn[data-xmode]').forEach((b) =>
   b.addEventListener('click', () => { setXferMode(b.dataset.xmode as 'pad' | 'dir'); transferInput.focus(); }),
 );
 
@@ -1022,21 +1106,12 @@ async function fillDevices(): Promise<void> {
   audSpeaker.disabled = audRing.disabled = outputs.length === 0;
 }
 
-function renderAbout(): void {
-  const v = chrome.runtime.getManifest().version;
-  $('about').innerHTML = '';
-  for (const line of [`Comunic.Chat ${v}`, `Build ${BUILD_INFO}`]) {
-    const d = document.createElement('div'); d.textContent = line; $('about').appendChild(d);
-  }
-}
-
 async function openAudioSettings(): Promise<void> {
   await loadAudioCfg();
   audVol.value = String(audioCfg.ringVolume);
   audVolVal.textContent = `${audioCfg.ringVolume}%`;
   audRingOn.checked = audioCfg.ringEnabled;
   audTone.value = audioCfg.ringTone;
-  renderAbout();
   await fillDevices();
 }
 
@@ -1174,7 +1249,7 @@ document.querySelectorAll<HTMLElement>('.ct-mode').forEach((b) =>
 );
 
 async function loadExtensions(): Promise<void> {
-  if (!extItems) extList.innerHTML = '<div class="empty">Carregando ramais…</div>';
+  if (!extItems) extList.innerHTML = skeleton(6);
   const resp = (await chrome.runtime.sendMessage({ target: 'background', type: 'DIRECTORY' }).catch(() => null)) as
     { items?: ExtItem[]; error?: string } | null;
   if (resp?.items) { extItems = resp.items; extError = ''; }
@@ -1191,7 +1266,7 @@ function renderExtensions(): void {
   if (!list.length) { empty(extItems.length ? 'Nenhum ramal encontrado.' : 'Nenhum ramal vinculado na empresa.'); return; }
   for (const e of list) {
     const row = document.createElement('div'); row.className = 'ct-row';
-    const av = document.createElement('span'); av.className = 'ext-av'; av.textContent = initial(e.name);
+    const av = document.createElement('span'); av.className = 'ext-av'; paintAvatar(av, e.name, e.name);
     if (e.status) {
       const dot = document.createElement('span');
       dot.className = `dot dot--${extView(e)}`;
@@ -1310,11 +1385,16 @@ function renderContacts(items: Contact[]): void {
   }
 }
 
+let ctLoadSeq = 0;
 async function loadContacts(): Promise<void> {
-  ctList.innerHTML = '<div class="empty">Carregando…</div>';
+  const seq = ++ctLoadSeq;
+  if (ctList.querySelector('.ct-row')) ctList.classList.add('is-loading');
+  else ctList.innerHTML = skeleton(6);
   const resp = (await chrome.runtime.sendMessage({ target: 'background', type: 'CONTACTS_SEARCH', query: ctSearch.value.trim() })) as
     | { items?: Contact[]; error?: string }
     | undefined;
+  if (seq !== ctLoadSeq) return; // chegou resposta de uma busca antiga
+  ctList.classList.remove('is-loading');
   if (!resp || resp.error) { renderContacts([]); ctList.innerHTML = `<div class="empty">${resp?.error ?? 'Falha ao buscar contatos.'}</div>`; return; }
   renderContacts(resp.items ?? []);
 }

@@ -129,6 +129,8 @@ export type ToBackground =
   | { target: 'background'; type: 'DIRECTORY' }
   // Click-to-call vindo da página do Comunic Chat
   | { target: 'background'; type: 'CLICK_TO_CALL'; number: string }
+  // Abre a extensão numa janela solta (ou foca a que já está aberta)
+  | { target: 'background'; type: 'POP_OUT' }
   | { target: 'background'; type: 'CONTACT_SAVE'; contact: Contact }
   // Filas do próprio atendente (GET/POST /v1/me/queues)
   | { target: 'background'; type: 'MY_QUEUES' }

@@ -48,6 +48,36 @@ function trackCall(state: CallState): void {
 
 const POPUP_URL = chrome.runtime.getURL('popup.html');
 const CALL_WINDOW_URL = `${POPUP_URL}#/chamada`;
+const DETACHED_URL = `${POPUP_URL}#/solta`;
+// Tamanho externo da janela da extensão (popup 300×468 + moldura do sistema).
+const WIN_W = 316;
+const WIN_H = 508;
+type WinBounds = { left?: number; top?: number; width?: number; height?: number };
+
+/** Janela própria da extensão no último lugar/tamanho em que a pessoa a deixou. */
+async function createUiWindow(url: string): Promise<void> {
+  const { winBounds } = (await chrome.storage.local.get('winBounds')) as { winBounds?: WinBounds };
+  const w = await chrome.windows.create({
+    type: 'popup', url, focused: true,
+    width: winBounds?.width ?? WIN_W, height: winBounds?.height ?? WIN_H,
+    ...(winBounds?.left != null && winBounds?.top != null ? { left: winBounds.left, top: winBounds.top } : {}),
+  }).catch((e) => { console.log('[Comunic.SIP][ui] não abriu a janela:', e); return undefined; });
+  if (w?.id != null) await chrome.storage.session.set({ uiWindowId: w.id });
+}
+
+// Lembra onde a janela da extensão ficou (arrastou/redimensionou).
+chrome.windows.onBoundsChanged.addListener(async (w) => {
+  const { uiWindowId } = await chrome.storage.session.get('uiWindowId');
+  if (w.id == null || w.id !== uiWindowId) return;
+  await chrome.storage.local.set({ winBounds: { left: w.left, top: w.top, width: w.width, height: w.height } });
+});
+
+/** Botão "janela solta" do popup: foca a janela da extensão se já existe; senão abre. */
+async function popOut(): Promise<void> {
+  const win = (await uiContexts()).find((c) => c.contextType === ('TAB' as chrome.runtime.ContextType) && c.windowId >= 0);
+  if (win) { await chrome.windows.update(win.windowId, { focused: true, state: 'normal' }).catch(() => {}); return; }
+  await createUiWindow(DETACHED_URL);
+}
 
 /** Janela normal do Chrome que está em uso (null se o Chrome não está em primeiro plano). */
 async function focusedChromeWindow(): Promise<chrome.windows.Window | null> {
@@ -86,8 +116,7 @@ async function openCallUi(windowId?: number): Promise<void> {
         console.log('[Comunic.SIP][ui] openPopup falhou, abrindo janela:', e);
       }
     }
-    await chrome.windows.create({ type: 'popup', url: CALL_WINDOW_URL, width: 380, height: 600, focused: true })
-      .catch((e) => console.log('[Comunic.SIP][ui] não abriu a janela:', e));
+    await createUiWindow(CALL_WINDOW_URL);
   } finally {
     openingUi = false;
   }
@@ -770,6 +799,11 @@ chrome.runtime.onMessage.addListener((raw: AnyMessage, sender, sendResponse) => 
         sendResponse(r);
         // Discou: abre a interface já na chamada, na janela da aba que pediu.
         if (r.ok) void openCallUi(sender.tab?.windowId);
+        return;
+      }
+      case 'POP_OUT': {
+        await popOut();
+        sendResponse({ ok: true });
         return;
       }
       case 'DIRECTORY': {

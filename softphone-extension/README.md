@@ -16,7 +16,7 @@ npm run pack:store   # idem, sem a "key", para enviar à Chrome Web Store / Edge
 npm run typecheck    # checagem de tipos (tsc --noEmit)
 ```
 1. `chrome://extensions` → ligar **Modo do desenvolvedor** → **Carregar sem compactação** → selecionar `dist/`.
-2. Abrir o Comunic Chat: o ramal registra sozinho. **Não há tela de conectividade**: o backend e o PBX vêm do build (`--backend` é obrigatório; `--pbx` aceita vários, separados por vírgula). A engrenagem abre só os ajustes de **áudio** e o "Sobre".
+2. Abrir o Comunic Chat: o ramal registra sozinho. **Não há tela de conectividade**: o backend e o PBX vêm do build (`--backend` é obrigatório; `--pbx` aceita vários, separados por vírgula). A engrenagem abre só os ajustes de **áudio** e o link para o site (www.comunic.chat).
 3. Abrir ou atualizar o Comunic Chat: o ramal registra sozinho.
 
 Depois de qualquer alteração: `npm run build` e recarregar a extensão em `chrome://extensions`.
@@ -29,9 +29,11 @@ Depois de qualquer alteração: `npm run build` e recarregar a extensão em `chr
 - **Assinatura com validade:** renovada sozinha 15 min antes de vencer (`chrome.alarms`), sem derrubar chamada em andamento.
 - **Transferência:** abas **Teclado** (igual ao discador, com apagar) e **Ramais** (lista da empresa com busca por nome ou número; digitar uma letra já abre a lista). Se o nome digitado bater com um único ramal, Consultar/Transferir usam esse ramal.
 - **Em ligação:** a barra de abas some.
+- **Visual (0.4.0):** popup 300×468, abas numa doca flutuante com indicador que desliza, onda ao tocar em teclas e botões, listas em cascata, carregamento com linhas-fantasma e telas de chamada animadas (respeita "reduzir movimento" do sistema). Teclado físico: digitar números na aba Teclado vai para o campo; na chamada, com o teclado aberto, manda DTMF.
+- **Janela solta:** o botão ao lado da engrenagem abre a extensão numa janela própria (`popup.html#/solta`) que não fecha sozinha; se já estiver aberta, só foca. A janela da extensão (solta ou da chamada) lembra posição e tamanho (`winBounds`).
 - **Presença:** avisa o backend (`POST /v1/presence`) quando o registro muda e a cada minuto (`chrome.alarms`), para o painel mostrar Conectado/Desconectado.
 - **Chamadas:** discador, receber (toque suave + notificação do Chrome com Atender/Recusar), mudo, espera, DTMF, transferência cega e assistida (consulta), histórico (CDR do ramal).
-- **Interface abre sozinha na chamada:** ao discar pelo click-to-call e ao receber chamada, a extensão aparece já na tela da chamada (recebida: nome do contato, Atender/Recusar). Ordem: se o popup ou a janela da extensão já estão abertos, só foca e mostra a chamada (nunca duplica, via `chrome.runtime.getContexts`); com o Chrome em primeiro plano, abre o popup (`chrome.action.openPopup()`); senão (minimizado, sem foco ou navegador abaixo do 127), abre uma janela própria (`popup.html#/chamada`, 380×600), que fecha sozinha 3 s depois que a chamada termina. Na chamada recebida a notificação com Atender/Recusar aparece sempre, junto. Sem nome do PBX, o número é procurado nos contatos do Comunic Chat (últimos 8 dígitos).
+- **Interface abre sozinha na chamada:** ao discar pelo click-to-call e ao receber chamada, a extensão aparece já na tela da chamada (recebida: nome do contato, Atender/Recusar). Ordem: se o popup ou a janela da extensão já estão abertos, só foca e mostra a chamada (nunca duplica, via `chrome.runtime.getContexts`); com o Chrome em primeiro plano, abre o popup (`chrome.action.openPopup()`); senão (minimizado, sem foco ou navegador abaixo do 127), abre uma janela própria (`popup.html#/chamada`), que fecha sozinha 3 s depois que a chamada termina. Na chamada recebida a notificação com Atender/Recusar aparece sempre, junto. Sem nome do PBX, o número é procurado nos contatos do Comunic Chat (últimos 8 dígitos).
 - **Click-to-call:** em qualquer site (inclusive dentro de iframes), passe o mouse sobre um telefone e clique em **Ligar**; ou selecione o número e use o clique direito → **Ligar para "…" com Comunic.Chat**. Reconhece (X = 0–9, Z = 1–9, com ou sem `-`, `()` e espaços): `XXXXXXXX`, `9XXXXXXXX`, `ZZXXXXXXXX`, `ZZ9XXXXXXXX`, `0ZZXXXXXXXX`, `0ZZ9XXXXXXXX`, `55ZZXXXXXXXX`, `55ZZ9XXXXXXXX`, `+55ZZXXXXXXXX`, `+55ZZ9XXXXXXXX` (disca sem o 0 e sem o 55). Ignora datas, CPF/CNPJ, valores, 0800 e campos de digitação. Disca só com o ramal registrado e sem outra chamada em andamento.
 - **Filas:** aba que só aparece para quem é agente de alguma fila do painel. Mostra cada fila (fixo/dinâmico, na fila/fora/pausado, quantos esperando), deixa **entrar/sair** das filas em que a pessoa é agente dinâmico e **pausar/retomar** (com motivo do PBX) em todas as filas de uma vez. Só age no ramal da própria pessoa (`GET/POST /v1/me/queues`); atualiza a cada 10 s com a aba aberta.
 - **Contatos:** busca por nome ou número, criar e editar (nome, telefone, e-mail), ligar. Criar/editar abre numa tela por cima da lista (sem rolar a página). No **Histórico**, cada chamada tem **Salvar como contato** (telefone já preenchido; se o número já é contato, abre a edição dele). **Não há remoção** — por regra de negócio e porque a API do Helena não oferece.
@@ -69,6 +71,7 @@ Cada mensagem leva um `target` (`background`, `offscreen` ou `popup`).
 | `DIRECTORY` | popup → background | Ramais da empresa para a transferência (`GET /v1/directory`) |
 | `MY_QUEUES` | popup → background | Filas em que o atendente é agente e o estado dele (`GET /v1/me/queues`) |
 | `MY_QUEUE_ACTION` | popup → background | Entrar/sair (dinâmico) ou pausar/retomar numa fila (`POST /v1/me/queues/:id`) |
+| `POP_OUT` | popup → background | Abre a janela solta da extensão ou foca a que já está aberta |
 | `SHOW_CALL` | background → popup | A interface já estava aberta quando chegou click-to-call/chamada: sai dos Ajustes e mostra a chamada |
 | `DIALER` | popup → background | Disparador: `GET /v1/me/dialer` (faixa da campanha e número em curso) e `POST /v1/dialer/campaigns/:id/start\|pause` |
 | `PANEL_SESSION` (externa) | painel → background | O painel pede uma sessão; o background abre `/v1/panel/session` com a sessão captada |
@@ -77,6 +80,8 @@ Cada mensagem leva um `target` (`background`, `offscreen` ou `popup`).
 | Onde | Chave | Conteúdo |
 |---|---|---|
 | `chrome.storage.local` | `pbxURL`, `extension`, `signature`, `signExpiresAt` | Ramal e assinatura entregues pelo backend e o vencimento dela (epoch, segundos) |
+| `chrome.storage.local` | `winBounds` | Posição e tamanho da janela da extensão (solta ou da chamada) |
+| `chrome.storage.session` | `uiWindowId` | Id da janela da extensão aberta agora (para salvar `winBounds`) |
 | `chrome.storage.local` | `audio` | Ajustes de áudio (`micId`, `speakerId`, `ringId`, `ringVolume`, `ringEnabled`). O offscreen recebe por `GET_AUDIO`/`AUDIO_SETTINGS` (ele não acessa storage) |
 | `chrome.storage.session` (só memória, some ao fechar o navegador) | `helenaToken` | Último token de sessão do Comunic Chat captado |
 | `chrome.storage.session` | `panelJwt` | JWT do backend (12 h) usado pela aba Contatos |

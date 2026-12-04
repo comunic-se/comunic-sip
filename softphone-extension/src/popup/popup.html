@@ -21,7 +21,7 @@
           </button>
           <!-- Menu de status: Disponível / Ausente / Em pausa (manual); Ocupado e Desconectado mudam sozinhos -->
           <div class="pres-menu" id="presence-menu" role="menu" aria-label="Status do ramal" hidden>
-            <div class="pres-head">Seu status</div>
+            <div class="pres-head">Seu status<span id="pres-ext"></span></div>
             <div id="pres-options"></div>
             <div id="pres-reasons" class="pres-reasons" hidden></div>
             <div class="pres-sep"></div>
@@ -36,6 +36,9 @@
             <p id="pres-msg" class="pres-msg" hidden></p>
           </div>
         </div>
+      <button class="icon-btn" id="popout-btn" title="Abrir em janela solta" aria-label="Abrir em janela solta">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 6H5.25A2.25 2.25 0 003 8.25v10.5A2.25 2.25 0 005.25 21h10.5A2.25 2.25 0 0018 18.75V10.5m-10.5 6L21 3m0 0h-5.25M21 3v5.25"/></svg>
+      </button>
       <button class="icon-btn" id="settings-btn" title="Ajustes" aria-label="Ajustes">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9.594 3.94c.09-.542.56-.94 1.11-.94h2.593c.55 0 1.02.398 1.11.94l.213 1.281c.063.374.313.686.645.87.074.04.147.083.22.127.325.196.72.257 1.075.124l1.217-.456a1.125 1.125 0 011.37.49l1.296 2.247a1.125 1.125 0 01-.26 1.431l-1.003.827c-.293.24-.438.613-.431.992a6.759 6.759 0 010 .255c-.007.378.138.75.43.99l1.005.828c.424.35.534.954.26 1.43l-1.298 2.247a1.125 1.125 0 01-1.369.491l-1.217-.456c-.355-.133-.75-.072-1.076.124a6.57 6.57 0 01-.22.128c-.331.183-.581.495-.644.869l-.213 1.28c-.09.543-.56.941-1.11.941h-2.594c-.55 0-1.02-.398-1.11-.94l-.213-1.281c-.062-.374-.312-.686-.644-.87a6.52 6.52 0 01-.22-.127c-.325-.196-.72-.257-1.076-.124l-1.217.456a1.125 1.125 0 01-1.369-.49l-1.297-2.247a1.125 1.125 0 01.26-1.431l1.004-.827c.292-.24.437-.613.43-.992a6.932 6.932 0 010-.255c.007-.378-.138-.75-.43-.99l-1.004-.828a1.125 1.125 0 01-.26-1.43l1.297-2.247a1.125 1.125 0 011.37-.491l1.216.456c.356.133.751.072 1.076-.124.072-.044.146-.087.22-.128.332-.183.582-.495.644-.869l.214-1.281z"/><path d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
       </button>
@@ -62,7 +65,7 @@
           <label for="dial-input" class="dial-label">Número ou ramal</label>
           <div class="dial-row">
             <span class="dial-spacer" aria-hidden="true"></span>
-            <input id="dial-input" class="dial-display" type="tel" inputmode="tel" placeholder="" autocomplete="off" autofocus />
+            <input id="dial-input" class="dial-display" type="tel" inputmode="tel" placeholder="Digite um número" autocomplete="off" autofocus />
             <button id="backspace-btn" class="backspace-btn" aria-label="Apagar (segure para limpar tudo)" title="Apagar · segure para limpar">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9.75L14.25 12m0 0l2.25 2.25M14.25 12l2.25-2.25M14.25 12L12 14.25m-2.58 4.92l-6.374-6.375a1.125 1.125 0 010-1.59L9.42 4.83c.21-.211.497-.33.795-.33H19.5a2.25 2.25 0 012.25 2.25v10.5a2.25 2.25 0 01-2.25 2.25h-9.284c-.298 0-.585-.119-.795-.33z"/></svg>
           </button>
@@ -175,8 +178,11 @@
         <label class="check"><input type="checkbox" id="aud-ring-on" /> Tocar ao receber chamada</label>
         <p class="set-hint">O microfone novo vale a partir da próxima chamada. Alto-falante e toque mudam na hora.</p>
 
-        <div class="set-title">Sobre</div>
-        <div class="set-about" id="about"></div>
+        <a class="set-link" href="https://www.comunic.chat" target="_blank" rel="noopener">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21a9 9 0 100-18 9 9 0 000 18zM3.6 9h16.8M3.6 15h16.8M12 3a14.25 14.25 0 010 18M12 3a14.25 14.25 0 000 18"/></svg>
+          <span>www.comunic.chat</span>
+          <svg class="set-link-go" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 6H5.25A2.25 2.25 0 003 8.25v10.5A2.25 2.25 0 005.25 21h10.5A2.25 2.25 0 0018 18.75V10.5m-10.5 6L21 3m0 0h-5.25M21 3v5.25"/></svg>
+        </a>
       </section>
 
       <!-- OVERLAY: NOVO / EDITAR CONTATO (abre por cima da lista, sem rolar a página) -->
@@ -336,6 +342,7 @@
     </main>
 
     <nav class="tabbar">
+      <span class="tab-ink" aria-hidden="true"></span>
       <button class="tab active" data-tab="teclado">
         <svg viewBox="0 0 24 24" fill="currentColor"><circle cx="6" cy="6" r="1.7"/><circle cx="12" cy="6" r="1.7"/><circle cx="18" cy="6" r="1.7"/><circle cx="6" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="18" cy="12" r="1.7"/><circle cx="6" cy="18" r="1.7"/><circle cx="12" cy="18" r="1.7"/><circle cx="18" cy="18" r="1.7"/></svg>
         <span>Teclado</span>
