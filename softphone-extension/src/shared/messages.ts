@@ -5,6 +5,21 @@ import type { AudioSettings } from './audio';
 
 export type RegStatus = 'idle' | 'connecting' | 'registered' | 'failed';
 
+/** Status escolhido pelo atendente (o resto é automático). */
+export type ManualPresence = 'available' | 'away' | 'paused';
+
+/** Status do ramal guardado pela extensão. */
+export interface PresenceState {
+  manual: ManualPresence;
+  /** Motivo da pausa (código do PBX quando houver; senão o texto). */
+  reason?: string;
+  /** Texto do motivo para mostrar. */
+  reasonLabel?: string;
+  /** O atendente saiu do ramal: não reconecta sozinho até ele entrar de novo. */
+  loggedOut: boolean;
+}
+
+
 export interface SdkConfig {
   /** URL HTTPS do PBX, ex.: https://pbx.cliente.com.br (o SDK recusa HTTP). */
   pbxURL: string;
@@ -102,6 +117,10 @@ export type ToBackground =
   | { target: 'background'; type: 'GET_AUDIO' }
   | { target: 'background'; type: 'TEST_SOUND'; kind: 'ring' | 'speaker' }
   | { target: 'background'; type: 'GET_STATUS' }
+  // Status do ramal: Disponível / Ausente / Em pausa (manual), sair e entrar no ramal
+  | { target: 'background'; type: 'SET_PRESENCE'; manual: ManualPresence; reason?: string; reasonLabel?: string }
+  | { target: 'background'; type: 'EXTENSION_LOGOUT' }
+  | { target: 'background'; type: 'EXTENSION_LOGIN' }
   | { target: 'background'; type: 'CALL'; number: string }
   | { target: 'background'; type: 'CALL_ACTION'; action: CallAction; digit?: string; arg?: string }
   | { target: 'background'; type: 'REQUEST_MIC' }
@@ -143,6 +162,7 @@ export type ToPopup =
   | { target: 'popup'; type: 'STATUS'; status: RegStatus; detail?: string }
   | { target: 'popup'; type: 'CALL_EVENT'; event: string; call?: CallInfo }
   | { target: 'popup'; type: 'CALL_STATE'; state: CallState }
+  | { target: 'popup'; type: 'PRESENCE'; presence: PresenceState }
   // Interface já aberta e chegou click-to-call/chamada: fecha ajustes e mostra a chamada.
   | { target: 'popup'; type: 'SHOW_CALL' };
 
@@ -160,6 +180,7 @@ export interface StatusSnapshot {
   status: RegStatus;
   detail?: string;
   callState?: CallState;
+  presence?: PresenceState;
 }
 
 /** Campanha do disparador no ramal da pessoa (GET /v1/me/dialer). */

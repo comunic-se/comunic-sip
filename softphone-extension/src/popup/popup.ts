@@ -9,11 +9,16 @@ import type {
   DialerCampaign,
   HistoryItem,
   MyQueue,
+  ManualPresence,
   MyQueues,
+  PresenceState,
   QueueAgentAction,
   RegStatus,
   StatusSnapshot,
 } from '../shared/messages';
+import {
+  DEFAULT_PAUSE_REASONS, DEFAULT_PRESENCE, MANUAL_OPTIONS, PRESENCE_LABEL, effectivePresence, type PresenceView,
+} from '../shared/presence';
 import { DEFAULT_AUDIO, RINGTONES, type AudioSettings, type RingTone } from '../shared/audio';
 import { BUILD_INFO } from '../shared/config';
 import { toDialable, toPbxNumber, looksLikeNumber, formatBR } from '../shared/phone';
@@ -55,12 +60,6 @@ const dtmfPad = $('dtmf-pad');
 const VIEWS = ['teclado', 'contatos', 'historico', 'filas', 'settings'] as const;
 type ViewName = (typeof VIEWS)[number];
 
-const STATUS_LABEL: Record<RegStatus, string> = {
-  idle: 'Desconectado',
-  connecting: 'Conectando…',
-  registered: 'Disponível',
-  failed: 'Falha',
-};
 const CALL_LABEL: Record<string, string> = {
   calling: 'Chamando…',
   ringing: 'Tocando…',
@@ -140,11 +139,11 @@ function renderQueues(): void {
   const reason = paused.find((q) => q.pauseReason)?.pauseReason;
   const dot = $('fq-me-dot');
   const text = $('fq-me-text');
-  if (!inQ.length) { dot.className = 'dot dot--idle'; text.textContent = 'Fora de todas as filas'; }
+  if (!inQ.length) { dot.className = 'dot dot--offline'; text.textContent = 'Fora de todas as filas'; }
   else if (paused.length) {
-    dot.className = 'dot dot--connecting';
+    dot.className = 'dot dot--paused';
     text.textContent = `Pausado${reason ? ' · ' + reason : ''}` + (paused.length < inQ.length ? ` (${paused.length} de ${inQ.length} filas)` : '');
-  } else { dot.className = 'dot dot--registered'; text.textContent = `Disponível em ${inQ.length} fila${inQ.length > 1 ? 's' : ''}`; }
+  } else { dot.className = 'dot dot--available'; text.textContent = `Disponível em ${inQ.length} fila${inQ.length > 1 ? 's' : ''}`; }
 
   // Pausar quando há fila sem pausa; Retomar quando há fila pausada.
   $('fq-pause-row').hidden = !inQ.some((q) => !q.paused);
@@ -201,13 +200,13 @@ async function queueAction(targets: MyQueue[], action: QueueAgentAction, reason?
   if (errors.length) fqMsg.textContent = errors.join(' · ');
 }
 
+// Pausar/Retomar aqui é o mesmo que escolher "Em pausa"/"Disponível" no status do ramal.
 $('fq-pause').addEventListener('click', () => {
-  const qs = (myQueues?.queues ?? []).filter((q) => q.loggedIn && !q.paused);
-  queueAction(qs, 'pause', fqReason.value || undefined);
+  const code = fqReason.value || undefined;
+  const label = code ? myQueues?.pauseReasons.find((r) => r.code === code)?.reason : undefined;
+  void setPresence('paused', code, label);
 });
-$('fq-resume').addEventListener('click', () => {
-  queueAction((myQueues?.queues ?? []).filter((q) => q.loggedIn && q.paused), 'unpause');
-});
+$('fq-resume').addEventListener('click', () => { void setPresence('available'); });
 // Atualiza a cada 10 s com a aba Filas aberta (outro lugar pode ter mudado: painel, telefone).
 setInterval(() => { if (!$('view-filas').hidden && !fqBusy && !document.hidden) loadQueues(); }, 10_000);
 // Descobre já na abertura se a pessoa é agente de alguma fila (para mostrar a aba).
@@ -294,9 +293,8 @@ let lastRegDetail: string | undefined;
 function renderStatus(status: RegStatus, detail?: string): void {
   lastRegStatus = status;
   lastRegDetail = detail;
-  statusDot.className = `dot dot--${status}`;
-  appbarTitle.textContent = extensionNumber ? `Ramal ${extensionNumber}` : '';
-  statusSub.textContent = STATUS_LABEL[status];
+  appbarTitle.textContent = extensionNumber;
+  renderPresence();
   // Detalhe longo (motivo da falha, "abra o Comunic Chat"…) vai para a faixa abaixo do cabeçalho.
   const note = status === 'registered' ? '' : (detail || (status === 'idle' ? 'Abra o Comunic Chat para conectar o ramal' : ''));
   statusBannerText.textContent = note;
@@ -305,18 +303,150 @@ function renderStatus(status: RegStatus, detail?: string): void {
   callBtn.disabled = status !== 'registered';
 }
 
-// Status fino durante a chamada (cabeçalho).
+// Durante a chamada o status vira Ocupado (vermelho) sozinho; ao desligar volta ao anterior.
 function setHeaderForCall(state: CallState): void {
+  curCall = state;
   if (!state.active) {
     renderStatus(lastRegStatus, lastRegDetail);
     return;
   }
-  const incoming = state.direction === 'inbound' && (state.callStatus === 'ringing' || state.isRing);
-  const label = incoming ? 'Chamada recebida' : (CALL_LABEL[state.callStatus ?? ''] ?? 'Em ligação');
-  statusDot.className = state.callStatus === 'talking' ? 'dot dot--registered' : 'dot dot--connecting';
-  statusSub.textContent = label;
+  renderPresence();
   statusBanner.hidden = true;
 }
+
+// ---------- Status do ramal (pílula do cabeçalho + menu) ----------
+let presence: PresenceState = { ...DEFAULT_PRESENCE };
+let curCall: CallState = { active: false };
+let presBusy = false;
+let pausePicking = false;
+const presenceBtn = $<HTMLButtonElement>('presence-btn');
+const presenceMenu = $('presence-menu');
+const presMsg = $('pres-msg');
+const CHECK_SVG = '<svg class="pres-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 12.75l6 6 9-13.5"/></svg>';
+
+function presenceView(): PresenceView {
+  return effectivePresence(lastRegStatus, curCall, presence);
+}
+
+function renderPresence(): void {
+  const view = presenceView();
+  let label = PRESENCE_LABEL[view];
+  if (view === 'paused' && presence.reasonLabel) label += ` · ${presence.reasonLabel}`;
+  if (view === 'offline' && lastRegStatus === 'failed') label = 'Falha';
+  statusDot.className = `dot dot--${view}`;
+  statusSub.textContent = label;
+  presenceBtn.className = `status-pill pres--${view}`;
+  presenceBtn.title = `Status: ${label}. Clique para alterar.`;
+  if (!presenceMenu.hidden) renderPresenceMenu();
+}
+
+function pauseReasons(): { code?: string; label: string }[] {
+  const pbx = myQueues?.pauseReasons ?? [];
+  // Com motivos cadastrados no PBX, usa os dele (o código vai para a fila); senão, rótulos simples.
+  return pbx.length ? pbx.map((r) => ({ code: r.code, label: r.reason })) : DEFAULT_PAUSE_REASONS.map((label) => ({ label }));
+}
+
+function renderPresenceMenu(): void {
+  const box = $('pres-options');
+  box.innerHTML = '';
+  const canPick = !presence.loggedOut;
+  for (const o of MANUAL_OPTIONS) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'pres-opt';
+    b.setAttribute('role', 'menuitemradio');
+    const checked = canPick && presence.manual === o.value;
+    b.setAttribute('aria-checked', String(checked));
+    b.disabled = !canPick || presBusy;
+    const dot = document.createElement('span'); dot.className = `dot dot--${o.value}`;
+    const txt = document.createElement('span'); txt.className = 'pres-txt';
+    const t = document.createElement('b'); t.textContent = o.label;
+    const h = document.createElement('small');
+    h.textContent = o.value === 'paused' && presence.manual === 'paused' && presence.reasonLabel ? `Motivo: ${presence.reasonLabel}` : o.hint;
+    txt.append(t, h);
+    b.append(dot, txt);
+    if (checked) b.insertAdjacentHTML('beforeend', CHECK_SVG);
+    b.addEventListener('click', () => {
+      if (o.value === 'paused') { pausePicking = !pausePicking; renderPresenceMenu(); return; }
+      pausePicking = false;
+      void setPresence(o.value);
+    });
+    box.appendChild(b);
+  }
+  // Motivos da pausa: aparecem ao tocar em "Em pausa"; escolher um aplica.
+  const reasons = $('pres-reasons');
+  reasons.hidden = !(pausePicking && canPick);
+  reasons.innerHTML = '';
+  if (!reasons.hidden) {
+    const chip = (label: string, code?: string) => {
+      const c = document.createElement('button');
+      c.type = 'button';
+      c.className = 'pres-chip' + (presence.manual === 'paused' && (presence.reasonLabel ?? 'Sem motivo') === label ? ' sel' : '');
+      c.textContent = label;
+      c.disabled = presBusy;
+      c.addEventListener('click', () => { pausePicking = false; void setPresence('paused', code, label === 'Sem motivo' ? undefined : label); });
+      reasons.appendChild(c);
+    };
+    for (const r of pauseReasons()) chip(r.label, r.code);
+    chip('Sem motivo');
+  }
+  const out = $('pres-logout');
+  out.classList.toggle('login', presence.loggedOut);
+  $('pres-logout-label').textContent = presence.loggedOut ? 'Entrar no ramal' : 'Sair do ramal';
+  (out as HTMLButtonElement).disabled = presBusy || (!presence.loggedOut && curCall.active);
+  out.title = !presence.loggedOut && curCall.active ? 'Termine a ligação para sair do ramal' : '';
+}
+
+function openPresenceMenu(open: boolean): void {
+  presenceMenu.hidden = !open;
+  presenceBtn.setAttribute('aria-expanded', String(open));
+  if (open) {
+    pausePicking = false;
+    presMsg.hidden = true;
+    renderPresenceMenu();
+    // Motivos de pausa vêm das filas; carrega se ainda não veio.
+    if (!myQueues) void loadQueues().then(() => { if (!presenceMenu.hidden) renderPresenceMenu(); });
+    presenceMenu.querySelector<HTMLButtonElement>('.pres-opt:not(:disabled), .pres-logout')?.focus();
+  }
+}
+
+function showPresMsg(text: string): void {
+  presMsg.textContent = text;
+  presMsg.hidden = !text;
+}
+
+async function setPresence(manual: ManualPresence, reason?: string, reasonLabel?: string): Promise<void> {
+  if (presBusy) return;
+  presBusy = true;
+  // Mostra na hora; o background confirma (e pausa/retoma as filas).
+  presence = { ...presence, manual, reason: manual === 'paused' ? reason : undefined, reasonLabel: manual === 'paused' ? reasonLabel : undefined };
+  renderPresence();
+  const r = (await chrome.runtime.sendMessage({ target: 'background', type: 'SET_PRESENCE', manual, reason, reasonLabel }).catch(() => null)) as
+    { ok?: boolean; errors?: string[] } | null;
+  presBusy = false;
+  const err = !r ? 'Não consegui mudar o status.' : (r.errors ?? []).join(' · ');
+  if (err) { openPresenceMenu(true); showPresMsg(err); }
+  else openPresenceMenu(false);
+  renderPresence();
+  void loadQueues();
+}
+
+presenceBtn.addEventListener('click', (e) => { e.stopPropagation(); openPresenceMenu(presenceMenu.hidden); });
+presenceMenu.addEventListener('click', (e) => e.stopPropagation());
+document.addEventListener('click', () => { if (!presenceMenu.hidden) openPresenceMenu(false); });
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !presenceMenu.hidden) { openPresenceMenu(false); presenceBtn.focus(); }
+});
+$('pres-logout').addEventListener('click', async () => {
+  if (presBusy) return;
+  presBusy = true;
+  renderPresenceMenu();
+  const type = presence.loggedOut ? 'EXTENSION_LOGIN' : 'EXTENSION_LOGOUT';
+  const r = (await chrome.runtime.sendMessage({ target: 'background', type }).catch(() => null)) as { ok?: boolean; error?: string } | null;
+  presBusy = false;
+  if (!r?.ok) { showPresMsg(r?.error || 'Não deu certo. Tente de novo.'); renderPresenceMenu(); return; }
+  openPresenceMenu(false);
+});
 
 // ---------- Cronômetro / avatar ----------
 function formatElapsed(startMs: number): string {
@@ -493,7 +623,7 @@ function closeTransfer(): void {
 }
 
 // ----- Diretório de ramais (aba "Ramais" da transferência) -----
-type DirItem = { extension: string; name: string; me?: boolean };
+type DirItem = { extension: string; name: string; me?: boolean; status?: 'online' | 'offline'; mode?: ExtMode | null };
 const transferDir = $('transfer-dir');
 let directory: DirItem[] | null = null;
 let directoryError = '';
@@ -555,6 +685,13 @@ function renderDirectory(): void {
     const av = document.createElement('span'); av.className = 'dir-av'; av.textContent = initial(d.name);
     const nm = document.createElement('span'); nm.className = 'dir-name'; nm.textContent = d.name;
     const ex = document.createElement('span'); ex.className = 'dir-ext'; ex.textContent = d.extension;
+    // Cor do status do colega (Disponível, Ocupado, Ausente/Pausa, Desconectado).
+    if (d.status) {
+      const dot = document.createElement('span');
+      dot.className = `dot dot--${extView(d)}`;
+      dot.title = PRESENCE_LABEL[extView(d)];
+      av.appendChild(dot);
+    }
     b.append(av, nm, ex);
     b.addEventListener('pointerdown', (e) => e.preventDefault());
     b.addEventListener('click', () => pickExtension(d.extension));
@@ -794,6 +931,9 @@ chrome.runtime.onMessage.addListener((raw: AnyMessage) => {
   if (raw.target !== 'popup') return;
   if (raw.type === 'STATUS') {
     renderStatus(raw.status, raw.detail);
+  } else if (raw.type === 'PRESENCE') {
+    presence = raw.presence;
+    renderPresence();
   } else if (raw.type === 'CALL_STATE') {
     renderCall(raw.state);
   } else if (raw.type === 'SHOW_CALL') {
@@ -818,7 +958,12 @@ let ctEditId: string | undefined;
 let ctSearchTimer: number | undefined;
 
 // ----- Ramais da organização (aba Contatos → Ramais) -----
-type ExtItem = { extension: string; name: string; me?: boolean; status?: 'online' | 'offline' };
+type ExtMode = 'available' | 'busy' | 'away' | 'paused';
+type ExtItem = { extension: string; name: string; me?: boolean; status?: 'online' | 'offline'; mode?: ExtMode | null };
+/** Status de um colega: cinza se desconectado; senão a cor do status dele. */
+function extView(e: { status?: 'online' | 'offline'; mode?: ExtMode | null }): PresenceView {
+  return e.status === 'online' ? (e.mode ?? 'available') : 'offline';
+}
 const extList = $('ext-list');
 let cMode: 'contatos' | 'ramais' = 'contatos';
 let extItems: ExtItem[] | null = null;
@@ -860,14 +1005,14 @@ function renderExtensions(): void {
     const av = document.createElement('span'); av.className = 'ext-av'; av.textContent = initial(e.name);
     if (e.status) {
       const dot = document.createElement('span');
-      dot.className = `dot ${e.status === 'online' ? 'dot--registered' : 'dot--idle'}`;
+      dot.className = `dot dot--${extView(e)}`;
       av.appendChild(dot);
     }
     const main = document.createElement('div'); main.className = 'ct-main';
     const nm = document.createElement('div'); nm.className = 'ct-name'; nm.textContent = e.name;
     if (e.me) { const you = document.createElement('span'); you.className = 'ct-you'; you.textContent = 'você'; nm.appendChild(you); }
     const meta = document.createElement('div'); meta.className = 'ct-meta';
-    const st = e.status ? (e.status === 'online' ? ' · Conectado' : ' · Desconectado') : '';
+    const st = e.status ? ` · ${PRESENCE_LABEL[extView(e)]}` : '';
     meta.innerHTML = '';
     const num = document.createElement('span'); num.className = 'ext-num'; num.textContent = `Ramal ${e.extension}`;
     meta.append(num, document.createTextNode(st));
@@ -1479,6 +1624,7 @@ void dzPoll();
   const snap = (await chrome.runtime.sendMessage({ target: 'background', type: 'GET_STATUS' })) as
     | StatusSnapshot
     | undefined;
+  if (snap?.presence) presence = snap.presence;
   renderStatus(snap?.status ?? 'idle', snap?.detail);
   renderCall(snap?.callState ?? { active: false });
 })();

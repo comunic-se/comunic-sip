@@ -553,3 +553,87 @@ body.in-call .dz-strip { display: none; }
 .crm-msg { min-height: 0; margin-top: 0; text-align: left; }
 .crm-msg.ok { color: var(--call); }
 .crm .actions { margin-top: auto; }
+
+/* ---------- Status do ramal ----------
+   verde Disponível · vermelho Ocupado (automático na ligação)
+   laranja Ausente / Em pausa · cinza Desconectado */
+:root {
+  --st-available: #22c55e; --st-available-bg: #f0fdf4; --st-available-bd: #bbf7d0; --st-available-fg: #15803d;
+  --st-busy: #dc2626;      --st-busy-bg: #fef2f2;      --st-busy-bd: #fecaca;      --st-busy-fg: #b91c1c;
+  --st-away: #ea580c;      --st-away-bg: #fff7ed;      --st-away-bd: #fed7aa;      --st-away-fg: #c2410c;
+  --st-offline: #94a3b8;   --st-offline-bg: #f1f5f9;   --st-offline-bd: #e2e8f0;   --st-offline-fg: #64748b;
+}
+.dot--available { background: var(--st-available); }
+.dot--busy { background: var(--st-busy); }
+.dot--away, .dot--paused { background: var(--st-away); }
+.dot--offline, .dot--connecting { background: var(--st-offline); }
+
+.pres-wrap { position: relative; min-width: 0; }
+button.status-pill {
+  font: inherit; cursor: pointer; border: 1px solid transparent;
+  transition: background-color .12s, border-color .12s, color .12s;
+}
+.status-pill.pres--available { background: var(--st-available-bg); border-color: var(--st-available-bd); }
+.status-pill.pres--busy { background: var(--st-busy-bg); border-color: var(--st-busy-bd); }
+.status-pill.pres--away, .status-pill.pres--paused { background: var(--st-away-bg); border-color: var(--st-away-bd); }
+.status-pill.pres--offline, .status-pill.pres--connecting { background: var(--st-offline-bg); border-color: var(--st-offline-bd); }
+.status-pill.pres--available .appbar-title, .status-pill.pres--available .appbar-sub, .status-pill.pres--available .pres-chev { color: var(--st-available-fg); }
+.status-pill.pres--busy .appbar-title, .status-pill.pres--busy .appbar-sub, .status-pill.pres--busy .pres-chev { color: var(--st-busy-fg); }
+.status-pill.pres--away .appbar-title, .status-pill.pres--away .appbar-sub, .status-pill.pres--away .pres-chev,
+.status-pill.pres--paused .appbar-title, .status-pill.pres--paused .appbar-sub, .status-pill.pres--paused .pres-chev { color: var(--st-away-fg); }
+.status-pill.pres--offline .appbar-title, .status-pill.pres--offline .appbar-sub, .status-pill.pres--offline .pres-chev,
+.status-pill.pres--connecting .appbar-title, .status-pill.pres--connecting .appbar-sub, .status-pill.pres--connecting .pres-chev { color: var(--st-offline-fg); }
+.status-pill .appbar-title:not(:empty)::after { color: inherit; opacity: .6; }
+.status-pill .appbar-sub { font-weight: 500; }
+.pres-chev { width: 14px; height: 14px; flex: 0 0 auto; }
+button.status-pill:focus-visible { outline: 2px solid var(--action); outline-offset: 2px; }
+
+.pres-menu {
+  position: absolute; top: calc(100% + 6px); right: -40px; z-index: 50;
+  width: 264px; padding: 6px; background: #fff;
+  border: 1px solid var(--border); border-radius: 12px;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, .16);
+  display: flex; flex-direction: column; gap: 1px;
+}
+.pres-menu[hidden] { display: none; }
+.pres-head { padding: 6px 8px 3px; font-size: 10px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.pres-opt {
+  display: flex; align-items: center; gap: 9px; width: 100%;
+  padding: 6px 8px; border: 0; border-radius: 8px; background: transparent;
+  font: inherit; text-align: left; cursor: pointer; color: var(--title);
+}
+.pres-opt:hover, .pres-opt:focus-visible { background: #f1f5f9; outline: none; }
+.pres-opt[aria-checked="true"] { background: #f8fafc; }
+.pres-opt .dot { width: 10px; height: 10px; }
+.pres-opt:disabled { opacity: .45; cursor: default; }
+.pres-txt { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+.pres-txt b { font-size: 12.5px; font-weight: 600; color: var(--title); }
+.pres-txt small { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pres-check { width: 16px; height: 16px; color: var(--action); flex: 0 0 auto; }
+.pres-reasons { display: flex; flex-wrap: wrap; gap: 5px; padding: 2px 8px 6px 27px; }
+.pres-reasons[hidden] { display: none; }
+.pres-chip {
+  height: 24px; padding: 0 9px; border-radius: 999px; font: inherit; font-size: 11px; font-weight: 600; cursor: pointer;
+  border: 1px solid var(--st-away-bd); background: var(--st-away-bg); color: var(--st-away-fg);
+}
+.pres-chip:hover { background: #ffedd5; }
+.pres-chip.sel { background: var(--st-away); border-color: var(--st-away); color: #fff; }
+.pres-sep { height: 1px; background: #f1f5f9; margin: 3px 4px; }
+.pres-auto { display: flex; align-items: center; gap: 9px; padding: 4px 8px; }
+.pres-auto .dot { width: 10px; height: 10px; }
+.pres-auto .pres-txt b { font-size: 12px; color: #334155; }
+.pres-auto em { font-style: normal; font-size: 9px; font-weight: 700; letter-spacing: .06em; color: #94a3b8; }
+.pres-logout {
+  display: flex; align-items: center; gap: 9px; width: 100%; padding: 7px 8px;
+  border: 0; border-radius: 8px; background: transparent; font: inherit; font-size: 12.5px; font-weight: 600;
+  color: #475569; cursor: pointer; text-align: left;
+}
+.pres-logout:hover, .pres-logout:focus-visible { background: #f1f5f9; outline: none; }
+.pres-logout svg { width: 16px; height: 16px; }
+.pres-logout.login { color: var(--st-available-fg); }
+.pres-msg { margin: 2px 8px 4px; font-size: 11px; color: var(--hangup); }
+.pres-msg[hidden] { display: none; }
+.dir-av { position: relative; }
+.dir-av .dot { position: absolute; right: -2px; bottom: -2px; width: 8px; height: 8px; border: 2px solid #fff; box-sizing: content-box; }
+.status-pill { max-width: 210px; }
+.status-pill .appbar-title { font-weight: 700; }
