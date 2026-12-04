@@ -96,7 +96,7 @@ function showView(name: ViewName): void {
   document.querySelectorAll('.tab').forEach((t) => {
     t.classList.toggle('active', (t as HTMLElement).dataset.tab === name);
   });
-  if (name === 'historico') loadHistory();
+  if (name === 'historico') { loadHistory(); void chrome.storage.local.set({ [MISSED_SEEN_KEY]: Date.now() }); $('tab-missed').hidden = true; }
   if (name === 'filas') loadQueues();
   if (name === 'contatos') { if (cMode === 'ramais') loadExtensions(); else loadContacts(); }
   // Em Ajustes a barra de abas some; volta pela engrenagem (que vira "fechar").
@@ -213,70 +213,165 @@ setInterval(() => { if (!$('view-filas').hidden && !fqBusy && !document.hidden) 
 loadQueues();
 
 // ---------- Histórico (CDR) ----------
-function formatHistTime(ts: number): string {
-  const ms = ts < 1e12 ? ts * 1000 : ts;
-  const d = new Date(ms);
-  if (Number.isNaN(d.getTime()) || ms === 0) return '';
-  return d.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
-}
 function formatDur(sec?: number): string {
   if (!sec) return '';
   const m = Math.floor(sec / 60);
   const s = (sec % 60).toString().padStart(2, '0');
   return `${m}:${s}`;
 }
+// Recentes: filtro (Todas/Perdidas/Recebidas/Realizadas), agrupado por dia,
+// "Retornar" nas perdidas e botão para salvar nos contatos quando o número não tem nome.
+type HistFilter = 'all' | 'missed' | 'inbound' | 'outbound';
+let histItems: HistoryItem[] = [];
+let histFilter: HistFilter = 'all';
+let histLoaded = false;
+const MISSED_SEEN_KEY = 'missedSeenAt';
+
+const DIR_ICON: Record<HistoryItem['direction'], { svg: string; color: string; label: string }> = {
+  missed: { color: 'var(--hangup)', label: 'Perdida', svg: '<path d="M15.75 3.75L18 6m0 0l2.25 2.25M18 6l2.25-2.25M18 6l-2.25 2.25m1.5 13.5c-8.284 0-15-6.716-15-15V4.5A2.25 2.25 0 014.5 2.25h1.372c.516 0 .966.351 1.091.852l1.106 4.423c.11.44-.054.902-.417 1.173l-1.293.97a1.062 1.062 0 00-.38 1.21 12.035 12.035 0 007.143 7.143c.441.162.928-.004 1.21-.38l.97-1.293a1.125 1.125 0 011.173-.417l4.423 1.106c.5.125.852.575.852 1.091V19.5a2.25 2.25 0 01-2.25 2.25h-2.25z"/>' },
+  inbound: { color: '#1d4ed8', label: 'Recebida', svg: '<path d="M14.25 9.75v-4.5m0 4.5h4.5m-4.5 0l6-6m-3 18c-8.284 0-15-6.716-15-15V4.5A2.25 2.25 0 014.5 2.25h1.372c.516 0 .966.351 1.091.852l1.106 4.423c.11.44-.054.902-.417 1.173l-1.293.97a1.062 1.062 0 00-.38 1.21 12.035 12.035 0 007.143 7.143c.441.162.928-.004 1.21-.38l.97-1.293a1.125 1.125 0 011.173-.417l4.423 1.106c.5.125.852.575.852 1.091V19.5a2.25 2.25 0 01-2.25 2.25h-2.25z"/>' },
+  outbound: { color: 'var(--call)', label: 'Realizada', svg: '<path d="M20.25 3.75v4.5m0-4.5h-4.5m4.5 0l-6 6m3 12c-8.284 0-15-6.716-15-15V4.5A2.25 2.25 0 014.5 2.25h1.372c.516 0 .966.351 1.091.852l1.106 4.423c.11.44-.054.902-.417 1.173l-1.293.97a1.062 1.062 0 00-.38 1.21 12.035 12.035 0 007.143 7.143c.441.162.928-.004 1.21-.38l.97-1.293a1.125 1.125 0 011.173-.417l4.423 1.106c.5.125.852.575.852 1.091V19.5a2.25 2.25 0 01-2.25 2.25h-2.25z"/>' },
+};
+const USER_PLUS_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 7.5v3m0 0v3m0-3h3m-3 0h-3m-2.25-4.125a3.375 3.375 0 11-6.75 0 3.375 3.375 0 016.75 0zM4 19.235v-.11a6.375 6.375 0 0112.75 0v.109A12.318 12.318 0 0110.374 21c-2.331 0-4.512-.645-6.374-1.766z"/></svg>';
+
+const histMs = (ts: number) => (ts < 1e12 ? ts * 1000 : ts);
+function dayLabel(ms: number): string {
+  const d = new Date(ms); const today = new Date();
+  const start = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diff = Math.round((start(today) - start(d)) / 86_400_000);
+  if (diff === 0) return 'Hoje';
+  if (diff === 1) return 'Ontem';
+  return d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: diff > 300 ? 'numeric' : undefined });
+}
+function hourOf(ms: number): string {
+  return new Date(ms).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+}
+/** Sem nome (ou o "nome" é o próprio número): número não salvo nos contatos. */
+function isUnknown(it: HistoryItem): boolean {
+  const nm = (it.name || '').trim();
+  if (!nm) return true;
+  const d = nm.replace(/\D/g, '');
+  return d.length >= 6 && d === (it.number || '').replace(/\D/g, '');
+}
+function callNumber(n?: string): void {
+  if (n) chrome.runtime.sendMessage({ target: 'background', type: 'CALL', number: n });
+}
+function addToContacts(number: string): void {
+  showView('contatos');
+  if (cMode !== 'contatos') setCMode('contatos');
+  openContactForm({ name: '', phoneNumber: number });
+}
+
 function renderHistory(items: HistoryItem[]): void {
+  histItems = items;
+  histLoaded = true;
+  void updateMissedBadge();
   const list = $('history-list');
   list.innerHTML = '';
-  if (!items.length) {
-    list.innerHTML = '<div class="empty">Sem chamadas recentes.</div>';
+  const missedN = items.filter((i) => i.direction === 'missed').length;
+  $('hf-missed-n').textContent = missedN ? ` · ${missedN}` : '';
+  const shown = histFilter === 'all' ? items : items.filter((i) => i.direction === histFilter);
+  if (!shown.length) {
+    list.innerHTML = `<div class="empty">${items.length ? 'Nenhuma chamada neste filtro.' : 'Sem chamadas recentes.'}</div>`;
     return;
   }
-  for (const it of items) {
+  let group: HTMLElement | null = null;
+  let lastDay = '';
+  for (const it of shown) {
+    const ms = histMs(it.timestamp);
+    const day = ms ? dayLabel(ms) : '';
+    if (!group || day !== lastDay) {
+      lastDay = day;
+      const h = document.createElement('div'); h.className = 'hist-day'; h.textContent = day || 'Sem data';
+      group = document.createElement('div'); group.className = 'hist-card';
+      list.append(h, group);
+    }
+    const unknown = isUnknown(it);
+    const info = DIR_ICON[it.direction] ?? DIR_ICON.outbound;
     const row = document.createElement('div');
-    row.className = 'hist-row';
+    row.className = 'hist-row' + (it.direction === 'missed' ? ' hist-row--missed' : '');
 
     const dir = document.createElement('span');
     dir.className = 'hist-dir';
-    if (it.direction === 'missed') { dir.textContent = '✕'; dir.style.color = 'var(--hangup)'; }
-    else if (it.direction === 'inbound') { dir.textContent = '↙'; dir.style.color = '#1d4ed8'; }
-    else { dir.textContent = '↗'; dir.style.color = 'var(--call)'; }
+    dir.style.color = info.color;
+    dir.title = info.label;
+    dir.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${info.svg}</svg>`;
 
     const main = document.createElement('div');
     main.className = 'hist-main';
     const name = document.createElement('div');
     name.className = 'hist-name';
-    name.textContent = it.name || it.number || 'Desconhecido';
+    name.textContent = unknown ? (it.number ? prettyNumber(it.number) : 'Desconhecido') : (it.name || it.number);
     const meta = document.createElement('div');
     meta.className = 'hist-meta';
+    if (unknown && it.number) { const ns = document.createElement('b'); ns.textContent = 'Não salvo'; meta.append(ns, ' · '); }
     const dur = formatDur(it.talkDuration);
-    meta.textContent = [formatHistTime(it.timestamp), dur].filter(Boolean).join(' · ');
+    meta.append([info.label, dur, ms ? hourOf(ms) : ''].filter(Boolean).join(' · '));
     main.append(name, meta);
+    row.append(dir, main);
 
-    const call = document.createElement('button');
-    call.className = 'hist-call';
-    call.innerHTML = PHONE_SVG;
-    call.title = 'Ligar';
-    call.addEventListener('click', () => {
-      if (it.number) chrome.runtime.sendMessage({ target: 'background', type: 'CALL', number: it.number });
-    });
-
-    row.append(dir, main, call);
-    list.appendChild(row);
+    if (unknown && it.number) {
+      const add = document.createElement('button');
+      add.className = 'hist-add';
+      add.innerHTML = USER_PLUS_SVG;
+      add.title = 'Adicionar aos contatos';
+      add.setAttribute('aria-label', `Adicionar ${prettyNumber(it.number)} aos contatos`);
+      add.addEventListener('click', () => addToContacts(it.number));
+      row.append(add);
+    }
+    if (it.direction === 'missed') {
+      const back = document.createElement('button');
+      back.className = 'hist-back';
+      back.innerHTML = `${PHONE_SVG}<span>Retornar</span>`;
+      back.addEventListener('click', () => callNumber(it.number));
+      row.append(back);
+    } else {
+      const call = document.createElement('button');
+      call.className = 'hist-call';
+      call.innerHTML = PHONE_SVG;
+      call.title = 'Ligar';
+      call.setAttribute('aria-label', `Ligar para ${name.textContent}`);
+      call.addEventListener('click', () => callNumber(it.number));
+      row.append(call);
+    }
+    group!.appendChild(row);
   }
 }
+
+/** Bolinha vermelha na aba Recentes: perdidas desde a última vez que a aba foi aberta. */
+async function updateMissedBadge(): Promise<void> {
+  const badge = $('tab-missed');
+  // Com a aba aberta, tudo conta como visto.
+  if (!$('view-historico').hidden) { badge.hidden = true; await chrome.storage.local.set({ [MISSED_SEEN_KEY]: Date.now() }); return; }
+  const { [MISSED_SEEN_KEY]: seen = 0 } = await chrome.storage.local.get(MISSED_SEEN_KEY);
+  const n = histItems.filter((i) => i.direction === 'missed' && histMs(i.timestamp) > (seen as number)).length;
+  badge.textContent = n > 9 ? '9+' : String(n);
+  badge.hidden = !n;
+}
+
+document.querySelectorAll<HTMLButtonElement>('.hist-chip').forEach((b) => {
+  b.addEventListener('click', () => {
+    histFilter = (b.dataset.hf as HistFilter) || 'all';
+    document.querySelectorAll<HTMLButtonElement>('.hist-chip').forEach((x) => {
+      const on = x === b; x.classList.toggle('active', on); x.setAttribute('aria-pressed', String(on));
+    });
+    renderHistory(histItems);
+  });
+});
 async function loadHistory(): Promise<void> {
   const list = $('history-list');
-  list.innerHTML = '<div class="empty">Carregando…</div>';
+  if (!histLoaded) list.innerHTML = '<div class="empty">Carregando…</div>';
   try {
     const items = (await chrome.runtime.sendMessage({ target: 'offscreen', type: 'GET_HISTORY' })) as
       | HistoryItem[]
       | undefined;
     renderHistory(items ?? []);
   } catch {
-    list.innerHTML = '<div class="empty">Conecte o ramal para ver o histórico.</div>';
+    if (!histLoaded) list.innerHTML = '<div class="empty">Conecte o ramal para ver as chamadas recentes.</div>';
   }
 }
+// Carrega em silêncio logo ao abrir, para a bolinha de perdidas aparecer na aba.
+setTimeout(() => { if (!histLoaded) void loadHistory(); }, 1200);
 
 document.querySelectorAll('.tab').forEach((t) => {
   t.addEventListener('click', () => showView((t as HTMLElement).dataset.tab as ViewName));
@@ -300,6 +395,8 @@ function renderStatus(status: RegStatus, detail?: string): void {
   statusBannerText.textContent = note;
   statusBanner.hidden = !note;
   statusBanner.classList.toggle('banner--error', status === 'failed');
+  statusBanner.classList.toggle('banner--warn', status === 'connecting');
+  statusBanner.classList.toggle('banner--info', status === 'idle');
   callBtn.disabled = status !== 'registered';
 }
 
@@ -579,7 +676,49 @@ function wireBackspace(btn: HTMLButtonElement, input: HTMLInputElement): () => v
   sync();
   return sync;
 }
-const syncBackspace = wireBackspace($<HTMLButtonElement>('backspace-btn'), dialInput);
+const syncBackspaceRaw = wireBackspace($<HTMLButtonElement>('backspace-btn'), dialInput);
+const syncBackspace = (): void => { syncBackspaceRaw(); scheduleMatch(); };
+$('backspace-btn').addEventListener('pointerup', () => setTimeout(scheduleMatch, 0));
+
+// Contato reconhecido abaixo do número (busca nos contatos do Comunic Chat).
+const dialMatch = $<HTMLButtonElement>('dial-match');
+let matchTimer: number | undefined;
+let matchSeq = 0;
+function scheduleMatch(): void {
+  if (matchTimer) clearTimeout(matchTimer);
+  const digits = dialInput.value.replace(/\D/g, '');
+  if (digits.length < 8) { dialMatch.hidden = true; return; }
+  matchTimer = setTimeout(async () => {
+    const seq = ++matchSeq;
+    const resp = (await chrome.runtime.sendMessage({ target: 'background', type: 'CONTACTS_SEARCH', query: digits }).catch(() => null)) as
+      | { items?: Contact[] } | null;
+    if (seq !== matchSeq) return;
+    const hit = (resp?.items ?? []).find((c) => contactNumber(c).endsWith(digits.slice(-8)));
+    if (!hit) { dialMatch.hidden = true; return; }
+    dialMatch.innerHTML = '';
+    const av = document.createElement('span'); av.className = 'dm-av'; av.textContent = initial(hit.name);
+    const nm = document.createElement('span'); nm.className = 'dm-name'; nm.textContent = hit.name || 'Contato';
+    dialMatch.append(av, nm);
+    dialMatch.title = `Contato: ${hit.name}`;
+    dialMatch.hidden = false;
+  }, 400) as unknown as number;
+}
+dialInput.addEventListener('input', scheduleMatch);
+dialMatch.addEventListener('click', () => { if (!callBtn.disabled) callBtn.click(); });
+
+$('paste-btn').addEventListener('click', async () => {
+  try {
+    const text = (await navigator.clipboard.readText()).trim();
+    const clean = text.replace(/[^\d*#+]/g, '');
+    if (!clean) { dialerMsg.textContent = 'Nada para colar.'; return; }
+    dialInput.value = clean;
+    dialerMsg.textContent = '';
+    syncBackspace();
+  } catch {
+    dialInput.focus();
+    dialerMsg.textContent = 'Use Ctrl+V para colar o número.';
+  }
+});
 
 callBtn.addEventListener('click', () => {
   const number = dialInput.value.trim();

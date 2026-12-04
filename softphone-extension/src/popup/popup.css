@@ -637,3 +637,172 @@ button.status-pill:focus-visible { outline: 2px solid var(--action); outline-off
 .dir-av .dot { position: absolute; right: -2px; bottom: -2px; width: 8px; height: 8px; border: 2px solid #fff; box-sizing: content-box; }
 .status-pill { max-width: 210px; }
 .status-pill .appbar-title { font-weight: 700; }
+
+/* =====================================================================
+   Design v2 (canvas "Comunic.Chat — Extensão softphone (UI/UX v2)", 04/12/2026)
+   Popup 360×600 · teclado grande · faixa escura na chamada · listas em cartões
+   ===================================================================== */
+body:not(.standalone) { width: 360px; height: 600px; }
+.appbar { height: 56px; padding: 0 10px 0 16px; }
+.view { padding: 12px 16px; }
+
+/* Faixas de aviso por tom */
+.banner--info { background: #fff; color: #334155; font-weight: 500; border-bottom: 1px solid var(--border); }
+.banner--warn { background: #fef3c7; color: #92400e; font-weight: 600; }
+.banner--error { background: #fef2f2; color: #991b1b; font-weight: 600; }
+
+/* ---------- Teclado ---------- */
+#view-teclado { padding: 10px 16px 8px; gap: 10px; }
+.dial-top { display: flex; flex-direction: column; align-items: center; gap: 4px; flex: 0 0 auto; }
+.dial-label { font-size: 10px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.dial-row { width: 100%; display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; }
+.dial-row .dial-spacer, .dial-row .backspace-btn { width: 44px; height: 44px; flex: none; }
+#view-teclado .dial-display {
+  height: 44px; margin: 0; padding: 0; border: 0; background: transparent; box-shadow: none;
+  font-size: 26px; font-weight: 700; letter-spacing: -.01em; color: var(--title); text-align: center; min-width: 0;
+}
+#view-teclado .dial-display:focus { box-shadow: none; }
+.dial-match {
+  display: inline-flex; align-items: center; gap: 8px; height: 30px; max-width: 100%;
+  padding: 0 12px 0 4px; border: 1px solid var(--border); border-radius: 999px; background: #fff;
+  font: inherit; font-size: 12px; color: var(--text); cursor: pointer;
+}
+.dial-match:hover { border-color: var(--action); }
+.dm-av { width: 22px; height: 22px; flex: none; border-radius: 999px; background: #e0f2fe; color: #0369a1; font-size: 10px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+.dm-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dial-fill { flex: 1 1 auto; min-height: 0; }
+#view-teclado .keypad { width: 100%; max-width: none; gap: 8px 12px; margin: 0; flex: 0 0 auto; }
+#view-teclado .key { height: 58px; border: 1px solid var(--border); background: #fff; gap: 2px; }
+#view-teclado .key:hover { background: #f8fafc; border-color: #cbd5e1; }
+#view-teclado .key:active { background: var(--action-soft); }
+#view-teclado .key b { font-size: 26px; font-weight: 600; }
+#view-teclado .key s { font-size: 10px; font-weight: 600; letter-spacing: .08em; color: #94a3b8; height: 12px; }
+#view-teclado .dial-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); justify-items: center; align-items: center; gap: 0; margin: 0; flex: 0 0 auto; }
+#view-teclado .dial-actions .backspace-btn, #view-teclado .dial-actions .dial-spacer { width: 44px; height: 44px; }
+#view-teclado .call-fab { width: 60px; height: 60px; background: var(--call); }
+#view-teclado .call-fab:hover { background: #166534; }
+#view-teclado .call-fab:disabled { background: #cbd5e1; }
+#view-teclado .call-fab svg { width: 26px; height: 26px; }
+#view-teclado .dial-msg { margin: 0; min-height: 14px; }
+#paste-btn svg { width: 22px; height: 22px; }
+
+/* ---------- Abas ---------- */
+.tabbar { height: 64px; padding: 0 6px; align-items: center; }
+.tab { position: relative; background: transparent !important; gap: 3px; padding: 0; font-size: 11px; }
+.tab svg { width: 22px; height: 22px; padding: 3px 15px; border-radius: 999px; box-sizing: content-box; transition: background-color .12s; }
+.tab.active { color: var(--action); font-weight: 600; }
+.tab.active svg { background: var(--action-soft); }
+.tab:hover svg { background: #f1f5f9; }
+.tab.active:hover svg { background: var(--action-soft); }
+.tab-badge {
+  position: absolute; top: 4px; left: calc(50% + 9px); min-width: 16px; height: 16px; padding: 0 4px;
+  border-radius: 999px; background: var(--hangup); color: #fff; font-size: 10px; font-weight: 700;
+  display: flex; align-items: center; justify-content: center; box-sizing: border-box;
+}
+
+/* ---------- Listas em cartões brancos ---------- */
+.ct-list { background: #fff; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; flex: 0 0 auto; }
+.ct-list > .empty { padding: 20px 12px; }
+.ct-row { padding: 9px 12px; gap: 10px; border-bottom: 1px solid #f1f5f9; }
+.ct-row:last-child { border-bottom: 0; }
+.ct-seg { margin-bottom: 10px; }
+.ct-seg .seg { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; padding: 3px; background: #e2e8f0; border-radius: 999px; }
+.ct-seg .seg-btn { height: 30px; padding: 0; font-size: 12px; font-weight: 500; color: #475569; }
+.ct-seg .seg-btn.active { background: #fff; color: var(--title); font-weight: 600; }
+.ct-top .field { border-radius: 999px; border-color: var(--border); padding: 0 14px; }
+.ct-add { background: #fff; color: #334155; border: 1px solid var(--border); }
+.ct-add:hover { background: #f8fafc; border-color: var(--action); color: var(--action); }
+.ct-form { background: #fff; border: 1px solid var(--border); border-radius: 12px; padding: 12px; }
+.hist-call { background: #f0fdf4; color: var(--call); }
+.hist-call:hover { background: #dcfce7; }
+
+/* ---------- Recentes ---------- */
+.hist-filters { display: flex; gap: 6px; margin-bottom: 4px; overflow-x: auto; scrollbar-width: none; flex: 0 0 auto; }
+.hist-filters::-webkit-scrollbar { display: none; }
+.hist-chip {
+  height: 28px; padding: 0 11px; flex: 0 0 auto; border-radius: 999px; border: 1px solid var(--border);
+  background: #fff; color: #334155; font: inherit; font-size: 11px; font-weight: 600; cursor: pointer; white-space: nowrap;
+}
+.hist-chip:hover { border-color: #cbd5e1; }
+.hist-chip.active { background: #0f172a; border-color: #0f172a; color: #fff; }
+.hist-list { gap: 0; }
+.hist-day { margin: 10px 2px 6px; font-size: 10px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.hist-card { background: #fff; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+.hist-row { padding: 9px 12px; gap: 8px; border-bottom: 1px solid #f1f5f9; }
+.hist-row:last-child { border-bottom: 0; }
+.hist-dir { width: 32px; height: 32px; flex: 0 0 32px; border-radius: 999px; background: #f8fafc; display: flex; align-items: center; justify-content: center; }
+.hist-dir svg { width: 16px; height: 16px; }
+.hist-row--missed .hist-name { color: var(--hangup); }
+.hist-meta b { color: #475569; font-weight: 600; }
+.hist-add {
+  width: 32px; height: 32px; flex: 0 0 32px; border: 0; border-radius: 999px; cursor: pointer;
+  background: var(--action-soft); color: var(--action); display: inline-flex; align-items: center; justify-content: center;
+}
+.hist-add:hover { background: #bfdbfe; }
+.hist-add svg { width: 17px; height: 17px; }
+.hist-back {
+  height: 28px; padding: 0 10px; flex: 0 0 auto; border: 0; border-radius: 999px; cursor: pointer;
+  background: #fef2f2; color: #b91c1c; font: inherit; font-size: 11px; font-weight: 600;
+  display: inline-flex; align-items: center; gap: 4px;
+}
+.hist-back:hover { background: #fee2e2; }
+.hist-back svg { width: 13px; height: 13px; }
+
+/* ---------- Filas ---------- */
+.fq-me { background: #fff; border-radius: 12px; padding: 12px 14px; margin-bottom: 10px; }
+.fq-me-row .field { border-radius: 999px; }
+
+/* ---------- Chamada recebida ---------- */
+#incoming-view { padding: 0; gap: 0; background: var(--app-bg); }
+#incoming-view .call-band, #incall-view .call-band {
+  background: #0f172a; color: #fff; margin: 0; flex: 0 0 auto;
+}
+#incoming-view .call-band { padding: 22px 20px 26px; gap: 6px; }
+#incoming-view .call-sub { order: -1; display: flex; align-items: center; gap: 6px; margin-bottom: 10px; font-size: 11px; color: #94a3b8; }
+#incoming-view .call-sub::before { content: ""; width: 7px; height: 7px; border-radius: 999px; background: var(--amber); }
+#incoming-view .call-avatar { width: 68px; height: 68px; font-size: 26px; background: #1e3a5f; color: #bae6fd; border: 0; margin-bottom: 6px; }
+#incoming-view .call-number { color: #fff; font-size: 22px; font-weight: 700; }
+.call-band .call-dz { background: rgba(255,255,255,.12); color: #e2e8f0; }
+.ring-fill { flex: 1 1 auto; }
+.ring-actions { display: flex; justify-content: space-around; padding: 0 32px 32px; flex: 0 0 auto; }
+.ring-btn { display: flex; flex-direction: column; align-items: center; gap: 8px; border: 0; background: none; cursor: pointer; font: inherit; font-size: 12px; font-weight: 600; color: var(--text); }
+.ring-circle { width: 64px; height: 64px; border-radius: 999px; display: flex; align-items: center; justify-content: center; color: #fff; transition: background-color .12s; }
+.ring-circle svg { width: 26px; height: 26px; }
+.ring-btn--reject .ring-circle { background: var(--hangup); }
+.ring-btn--reject:hover .ring-circle { background: #b91c1c; }
+.ring-btn--answer .ring-circle { background: var(--call); }
+.ring-btn--answer:hover .ring-circle { background: #166534; }
+.ring-btn:focus-visible .ring-circle { outline: 3px solid var(--action); outline-offset: 3px; }
+
+/* ---------- Em ligação ---------- */
+#incall-view { padding: 0 0 16px; gap: 0; }
+#incall-view .call-band--live { padding: 14px 20px 18px; gap: 4px; }
+.call-sub--live { display: flex; align-items: center; gap: 6px; font-size: 11px; color: #94a3b8; }
+.call-sub--live:not(:empty)::before { content: ""; width: 7px; height: 7px; border-radius: 999px; background: var(--call-bright); }
+#incall-view .timer { color: #fff; font-size: 34px; font-weight: 700; letter-spacing: -.02em; line-height: 1.15; }
+#incall-view .timer:empty { display: none; }
+.ic-who { display: flex; align-items: center; gap: 10px; margin-top: 4px; max-width: 100%; }
+#incall-view .call-avatar { width: 32px; height: 32px; flex: 0 0 32px; font-size: 13px; margin: 0; background: #1e3a5f; color: #bae6fd; border: 0; }
+#incall-view .call-number { color: #fff; font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#incall-view .ctrl-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 14px 16px 0; }
+#incall-view .ctrl {
+  height: 72px; padding: 0 4px; border: 1px solid var(--border); border-radius: 12px; background: #fff;
+  color: var(--text); font-size: 12px; font-weight: 600; gap: 6px;
+}
+#incall-view .ctrl span { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#incall-view .ctrl svg, #incall-view .ctrl:hover svg { width: 22px; height: 22px; padding: 0; background: none; color: currentColor; }
+#incall-view .ctrl:hover { border-color: #cbd5e1; background: #f8fafc; }
+#incall-view .ctrl.active { background: var(--action-soft); border-color: transparent; color: var(--action); }
+#incall-view .ctrl.active svg { background: none; color: currentColor; }
+#incall-view .ctrl:disabled { color: #cbd5e1; background: #fff; }
+#incall-view .ctrl.crm-btn.linked { color: var(--call); border-color: #bbf7d0; background: #f0fdf4; }
+.ic-fill { flex: 1 1 auto; }
+#incall-view #dtmf-pad { margin: 12px auto 0; }
+#incall-view #transfer-panel { margin: 12px 16px 0; }
+#incall-view #incall-actions, #incall-view #consult-actions { margin: 12px 16px 0; }
+.btn--end { height: 48px !important; display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 14px !important; font-weight: 600; }
+.btn--end svg { width: 20px; height: 20px; }
+
+/* CRM */
+.overlay.crm { padding: 12px 16px; }
+.crm-opt { border-radius: 12px; padding: 8px 12px; }
