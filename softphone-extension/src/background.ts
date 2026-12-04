@@ -441,11 +441,11 @@ async function renewSignature(): Promise<void> {
   // Se não deu (sem sessão/sem rede), o watchdog de 1 min tenta de novo.
 }
 
-// ---------- Click-to-call (página do Comunic Chat e menu de clique direito) ----------
+// ---------- Click-to-call (qualquer site e menu de clique direito) ----------
 /** Disca se o número for válido, o ramal estiver registrado e não houver chamada em andamento. */
 async function clickToCall(input: string): Promise<{ ok: boolean; error?: string }> {
   const number = toDialable(input);
-  if (!number) return { ok: false, error: 'Isso não parece um telefone válido (use DDD + número).' };
+  if (!number) return { ok: false, error: 'Isso não parece um telefone válido.' };
   const has = await chrome.offscreen.hasDocument?.();
   const reg = has
     ? ((await chrome.runtime.sendMessage({ target: 'offscreen', type: 'GET_REG' }).catch(() => null)) as { status?: string; busy?: boolean } | null)
@@ -466,7 +466,7 @@ chrome.runtime.onInstalled.addListener(() => {
     }
   }).catch(() => {});
   chrome.contextMenus.create({
-    id: C2C_MENU, title: 'Ligar para "%s" com Comunic.Chat', contexts: ['selection'], documentUrlPatterns: COMUNIC_PAGES,
+    id: C2C_MENU, title: 'Ligar para "%s" com Comunic.Chat', contexts: ['selection'], documentUrlPatterns: ['http://*/*', 'https://*/*'],
   }, () => void chrome.runtime.lastError);
 });
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
