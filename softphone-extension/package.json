@@ -1,6 +1,6 @@
 {
   "name": "softphone-extension",
-  "version": "0.2.13",
+  "version": "0.3.0",
   "description": "Telefonia Comunic Chat",
   "type": "module",
   "scripts": {

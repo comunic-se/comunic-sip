@@ -9,11 +9,16 @@ import type {
   DialerCampaign,
   HistoryItem,
   MyQueue,
+  ManualPresence,
   MyQueues,
+  PresenceState,
   QueueAgentAction,
   RegStatus,
   StatusSnapshot,
 } from '../shared/messages';
+import {
+  DEFAULT_PAUSE_REASONS, DEFAULT_PRESENCE, MANUAL_OPTIONS, PRESENCE_LABEL, effectivePresence, type PresenceView,
+} from '../shared/presence';
 import { DEFAULT_AUDIO, RINGTONES, type AudioSettings, type RingTone } from '../shared/audio';
 import { BUILD_INFO } from '../shared/config';
 import { toDialable, toPbxNumber, looksLikeNumber, formatBR } from '../shared/phone';
@@ -23,17 +28,8 @@ const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) 
 const PENCIL_SVG =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16.862 4.487l1.687-1.688a1.875 1.875 0 112.652 2.652L10.582 16.07a4.5 4.5 0 01-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 011.13-1.897l8.931-8.931z"/></svg>';
 
-const PERSON_ADD_SVG =
-  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 19.128a9.38 9.38 0 002.625.372 9.337 9.337 0 004.121-.952 4.125 4.125 0 00-7.533-2.493M15 19.128v-.003c0-1.113-.285-2.16-.786-3.07M15 19.128v.106A12.318 12.318 0 018.624 21c-2.331 0-4.512-.645-6.374-1.766l-.001-.109a6.375 6.375 0 0111.964-3.07M12 6.375a3.375 3.375 0 11-6.75 0 3.375 3.375 0 016.75 0z"/><path d="M19 7.5v6M16 10.5h6"/></svg>';
-
 const USER_SVG =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z"/></svg>';
-const DIR_SVG = {
-  inbound: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M19.5 4.5l-15 15m0 0h11.25m-11.25 0V8.25"/></svg>',
-  outbound: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 19.5l15-15m0 0H8.25m11.25 0v11.25"/></svg>',
-  missed: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18L18 6M6 6l12 12"/></svg>',
-} as const;
-const DIR_LABEL = { inbound: 'Recebida', outbound: 'Feita', missed: 'Perdida' } as const;
 
 // Avatar com iniciais e uma cor fixa por pessoa (mesmo nome → mesma cor).
 function initials(text?: string): string {
@@ -90,12 +86,6 @@ const dtmfPad = $('dtmf-pad');
 const VIEWS = ['teclado', 'contatos', 'historico', 'filas', 'settings'] as const;
 type ViewName = (typeof VIEWS)[number];
 
-const STATUS_LABEL: Record<RegStatus, string> = {
-  idle: 'Desconectado',
-  connecting: 'Conectando…',
-  registered: 'Disponível',
-  failed: 'Falha',
-};
 const CALL_LABEL: Record<string, string> = {
   calling: 'Chamando…',
   ringing: 'Tocando…',
@@ -135,7 +125,7 @@ function showView(name: ViewName): void {
   document.querySelectorAll('.tab').forEach((t) => {
     t.classList.toggle('active', (t as HTMLElement).dataset.tab === name);
   });
-  if (name === 'historico') loadHistory();
+  if (name === 'historico') { loadHistory(); void chrome.storage.local.set({ [MISSED_SEEN_KEY]: Date.now() }); $('tab-missed').hidden = true; }
   if (name === 'filas') loadQueues();
   if (name === 'contatos') { if (cMode === 'ramais') loadExtensions(); else loadContacts(); }
   // Em Ajustes a barra de abas some; volta pela engrenagem (que vira "fechar").
@@ -178,11 +168,11 @@ function renderQueues(): void {
   const reason = paused.find((q) => q.pauseReason)?.pauseReason;
   const dot = $('fq-me-dot');
   const text = $('fq-me-text');
-  if (!inQ.length) { dot.className = 'dot dot--idle'; text.textContent = 'Fora de todas as filas'; }
+  if (!inQ.length) { dot.className = 'dot dot--offline'; text.textContent = 'Fora de todas as filas'; }
   else if (paused.length) {
-    dot.className = 'dot dot--connecting';
+    dot.className = 'dot dot--paused';
     text.textContent = `Pausado${reason ? ' · ' + reason : ''}` + (paused.length < inQ.length ? ` (${paused.length} de ${inQ.length} filas)` : '');
-  } else { dot.className = 'dot dot--registered'; text.textContent = `Disponível em ${inQ.length} fila${inQ.length > 1 ? 's' : ''}`; }
+  } else { dot.className = 'dot dot--available'; text.textContent = `Disponível em ${inQ.length} fila${inQ.length > 1 ? 's' : ''}`; }
 
   // Pausar quando há fila sem pausa; Retomar quando há fila pausada.
   $('fq-pause-row').hidden = !inQ.some((q) => !q.paused);
@@ -239,116 +229,188 @@ async function queueAction(targets: MyQueue[], action: QueueAgentAction, reason?
   if (errors.length) fqMsg.textContent = errors.join(' · ');
 }
 
+// Pausar/Retomar aqui é o mesmo que escolher "Em pausa"/"Disponível" no status do ramal.
 $('fq-pause').addEventListener('click', () => {
-  const qs = (myQueues?.queues ?? []).filter((q) => q.loggedIn && !q.paused);
-  queueAction(qs, 'pause', fqReason.value || undefined);
+  const code = fqReason.value || undefined;
+  const label = code ? myQueues?.pauseReasons.find((r) => r.code === code)?.reason : undefined;
+  void setPresence('paused', code, label);
 });
-$('fq-resume').addEventListener('click', () => {
-  queueAction((myQueues?.queues ?? []).filter((q) => q.loggedIn && q.paused), 'unpause');
-});
+$('fq-resume').addEventListener('click', () => { void setPresence('available'); });
 // Atualiza a cada 10 s com a aba Filas aberta (outro lugar pode ter mudado: painel, telefone).
 setInterval(() => { if (!$('view-filas').hidden && !fqBusy && !document.hidden) loadQueues(); }, 10_000);
 // Descobre já na abertura se a pessoa é agente de alguma fila (para mostrar a aba).
 loadQueues();
 
 // ---------- Histórico (CDR) ----------
-function formatHistTime(ts: number): string {
-  const ms = ts < 1e12 ? ts * 1000 : ts;
-  const d = new Date(ms);
-  if (Number.isNaN(d.getTime()) || ms === 0) return '';
-  const hm = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-  const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
-  const diff = Math.round((day(new Date()) - day(d)) / 86400000);
-  if (diff === 0) return hm;
-  if (diff === 1) return `ontem ${hm}`;
-  return `${d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })} ${hm}`;
-}
 function formatDur(sec?: number): string {
   if (!sec) return '';
   const m = Math.floor(sec / 60);
   const s = (sec % 60).toString().padStart(2, '0');
   return `${m}:${s}`;
 }
-// Recentes: o que está na tela e os nomes salvos daqui (o PBX só conhece o nome na próxima
-// ligação; até lá a linha já mostra o nome que o atendente acabou de cadastrar).
+// Recentes: filtro (Todas/Perdidas/Recebidas/Realizadas), agrupado por dia,
+// "Retornar" nas perdidas e botão para salvar nos contatos quando o número não tem nome.
+type HistFilter = 'all' | 'missed' | 'inbound' | 'outbound';
+let histItems: HistoryItem[] = [];
+let histFilter: HistFilter = 'all';
+let histLoaded = false;
+const MISSED_SEEN_KEY = 'missedSeenAt';
+
+const DIR_ICON: Record<HistoryItem['direction'], { svg: string; color: string; label: string }> = {
+  missed: { color: 'var(--hangup)', label: 'Perdida', svg: '<path d="M15.75 3.75L18 6m0 0l2.25 2.25M18 6l2.25-2.25M18 6l-2.25 2.25m1.5 13.5c-8.284 0-15-6.716-15-15V4.5A2.25 2.25 0 014.5 2.25h1.372c.516 0 .966.351 1.091.852l1.106 4.423c.11.44-.054.902-.417 1.173l-1.293.97a1.062 1.062 0 00-.38 1.21 12.035 12.035 0 007.143 7.143c.441.162.928-.004 1.21-.38l.97-1.293a1.125 1.125 0 011.173-.417l4.423 1.106c.5.125.852.575.852 1.091V19.5a2.25 2.25 0 01-2.25 2.25h-2.25z"/>' },
+  inbound: { color: '#1d4ed8', label: 'Recebida', svg: '<path d="M14.25 9.75v-4.5m0 4.5h4.5m-4.5 0l6-6m-3 18c-8.284 0-15-6.716-15-15V4.5A2.25 2.25 0 014.5 2.25h1.372c.516 0 .966.351 1.091.852l1.106 4.423c.11.44-.054.902-.417 1.173l-1.293.97a1.062 1.062 0 00-.38 1.21 12.035 12.035 0 007.143 7.143c.441.162.928-.004 1.21-.38l.97-1.293a1.125 1.125 0 011.173-.417l4.423 1.106c.5.125.852.575.852 1.091V19.5a2.25 2.25 0 01-2.25 2.25h-2.25z"/>' },
+  outbound: { color: 'var(--call)', label: 'Realizada', svg: '<path d="M20.25 3.75v4.5m0-4.5h-4.5m4.5 0l-6 6m3 12c-8.284 0-15-6.716-15-15V4.5A2.25 2.25 0 014.5 2.25h1.372c.516 0 .966.351 1.091.852l1.106 4.423c.11.44-.054.902-.417 1.173l-1.293.97a1.062 1.062 0 00-.38 1.21 12.035 12.035 0 007.143 7.143c.441.162.928-.004 1.21-.38l.97-1.293a1.125 1.125 0 011.173-.417l4.423 1.106c.5.125.852.575.852 1.091V19.5a2.25 2.25 0 01-2.25 2.25h-2.25z"/>' },
+};
+const USER_PLUS_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 7.5v3m0 0v3m0-3h3m-3 0h-3m-2.25-4.125a3.375 3.375 0 11-6.75 0 3.375 3.375 0 016.75 0zM4 19.235v-.11a6.375 6.375 0 0112.75 0v.109A12.318 12.318 0 0110.374 21c-2.331 0-4.512-.645-6.374-1.766z"/></svg>';
+
+const histMs = (ts: number) => (ts < 1e12 ? ts * 1000 : ts);
+function dayLabel(ms: number): string {
+  const d = new Date(ms); const today = new Date();
+  const start = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diff = Math.round((start(today) - start(d)) / 86_400_000);
+  if (diff === 0) return 'Hoje';
+  if (diff === 1) return 'Ontem';
+  return d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: diff > 300 ? 'numeric' : undefined });
+}
+function hourOf(ms: number): string {
+  return new Date(ms).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+}
+/** Sem nome (ou o "nome" é o próprio número): número não salvo nos contatos. */
+function isUnknown(it: HistoryItem): boolean {
+  const nm = (it.name || '').trim();
+  if (!nm) return true;
+  const d = nm.replace(/\D/g, '');
+  return d.length >= 6 && d === (it.number || '').replace(/\D/g, '');
+}
+function callNumber(n?: string): void {
+  if (n) chrome.runtime.sendMessage({ target: 'background', type: 'CALL', number: n });
+}
+// Recentes: nomes salvos daqui (o PBX só conhece o nome na próxima ligação; até lá a
+// linha já mostra o nome que o atendente acabou de cadastrar).
 let lastHistory: HistoryItem[] = [];
 const savedNames = new Map<string, string>();
 const phoneKey = (n?: string): string => (n || '').replace(/\D/g, '').slice(-8);
+/** Abre a folha de contato por cima, já com o telefone (vira "Editar" se o número já é contato). */
+function addToContacts(number: string, name = ''): void {
+  openContactForm(undefined, { name, phone: number.replace(/\D/g, '') });
+}
 
 function renderHistory(items: HistoryItem[]): void {
+  histItems = items;
   lastHistory = items;
+  histLoaded = true;
+  void updateMissedBadge();
   const list = $('history-list');
   list.innerHTML = '';
-  if (!items.length) {
-    list.innerHTML = '<div class="empty">Sem chamadas recentes.</div>';
+  const missedN = items.filter((i) => i.direction === 'missed').length;
+  $('hf-missed-n').textContent = missedN ? ` · ${missedN}` : '';
+  const shown = histFilter === 'all' ? items : items.filter((i) => i.direction === histFilter);
+  if (!shown.length) {
+    list.innerHTML = `<div class="empty">${items.length ? 'Nenhuma chamada neste filtro.' : 'Sem chamadas recentes.'}</div>`;
     return;
   }
-  for (const it of items) {
+  let group: HTMLElement | null = null;
+  let lastDay = '';
+  for (const it of shown) {
+    const ms = histMs(it.timestamp);
+    const day = ms ? dayLabel(ms) : '';
+    if (!group || day !== lastDay) {
+      lastDay = day;
+      const h = document.createElement('div'); h.className = 'hist-day'; h.textContent = day || 'Sem data';
+      group = document.createElement('div'); group.className = 'hist-card';
+      list.append(h, group);
+    }
+    const pbxName = !isUnknown(it) ? (it.name || '') : '';
+    const localName = it.number ? savedNames.get(phoneKey(it.number)) : undefined;
+    const knownName = pbxName || localName || '';
+    const unknown = !knownName;
+    const info = DIR_ICON[it.direction] ?? DIR_ICON.outbound;
     const row = document.createElement('div');
-    row.className = 'hist-row';
+    row.className = 'hist-row' + (it.direction === 'missed' ? ' hist-row--missed' : '');
 
-    const kind = it.direction === 'missed' ? 'missed' : it.direction === 'inbound' ? 'inbound' : 'outbound';
-    if (kind === 'missed') row.classList.add('hist-row--missed');
     const dir = document.createElement('span');
-    dir.className = `hist-ic hist-ic--${kind}`;
-    dir.innerHTML = DIR_SVG[kind];
-    dir.title = DIR_LABEL[kind];
+    dir.className = 'hist-dir';
+    dir.style.color = info.color;
+    dir.title = info.label;
+    dir.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${info.svg}</svg>`;
 
     const main = document.createElement('div');
     main.className = 'hist-main';
     const name = document.createElement('div');
     name.className = 'hist-name';
-    const pbxName = it.name && it.name !== it.number ? it.name : '';
-    const localName = it.number ? savedNames.get(phoneKey(it.number)) : undefined;
-    // Número sem nome: mostra formatado, (21) 96659-4000, quando é telefone brasileiro.
-    const digits = (it.number || '').replace(/\D/g, '');
-    const prettyNumber = /^\d{10,11}$/.test(digits) ? formatBR(digits) : it.number;
-    name.textContent = pbxName || localName || prettyNumber || 'Desconhecido';
+    name.textContent = knownName || (it.number ? prettyNumber(it.number) : 'Desconhecido');
     const meta = document.createElement('div');
     meta.className = 'hist-meta';
+    if (unknown && it.number) { const ns = document.createElement('b'); ns.textContent = 'Não salvo'; meta.append(ns, ' · '); }
     const dur = formatDur(it.talkDuration);
-    const shownName = pbxName || localName;
-    meta.textContent = [DIR_LABEL[kind], formatHistTime(it.timestamp), dur].filter(Boolean).join(' · ');
-    if (shownName && it.number) meta.title = it.number;
+    meta.append([info.label, dur, ms ? hourOf(ms) : ''].filter(Boolean).join(' · '));
+    if (knownName && it.number) meta.title = it.number;
     main.append(name, meta);
+    row.append(dir, main);
 
-    const call = document.createElement('button');
-    call.className = 'hist-call';
-    call.innerHTML = PHONE_SVG;
-    call.title = 'Ligar';
-    call.addEventListener('click', () => {
-      if (it.number) chrome.runtime.sendMessage({ target: 'background', type: 'CALL', number: it.number });
-    });
-
-    // Salvar o número dos Recentes como contato: abre a folha por cima, já preenchida.
-    const add = document.createElement('button');
-    add.className = 'ct-iconbtn ct-iconbtn--ghost';
-    add.innerHTML = PERSON_ADD_SVG;
-    add.title = 'Salvar como contato';
-    add.setAttribute('aria-label', add.title);
-    if (it.number) {
+    if (unknown && it.number) {
+      const add = document.createElement('button');
+      add.className = 'hist-add';
+      add.innerHTML = USER_PLUS_SVG;
+      add.title = 'Salvar como contato';
+      add.setAttribute('aria-label', `Salvar ${prettyNumber(it.number)} como contato`);
       const number = it.number;
-      add.addEventListener('click', () => {
-        openContactForm(undefined, { name: pbxName || localName || '', phone: number.replace(/\D/g, '') });
-      });
-    } else add.disabled = true;
-
-    row.append(dir, main, add, call);
-    list.appendChild(row);
+      add.addEventListener('click', () => addToContacts(number));
+      row.append(add);
+    }
+    if (it.direction === 'missed') {
+      const back = document.createElement('button');
+      back.className = 'hist-back';
+      back.innerHTML = `${PHONE_SVG}<span>Retornar</span>`;
+      back.addEventListener('click', () => callNumber(it.number));
+      row.append(back);
+    } else {
+      const call = document.createElement('button');
+      call.className = 'hist-call';
+      call.innerHTML = PHONE_SVG;
+      call.title = 'Ligar';
+      call.setAttribute('aria-label', `Ligar para ${name.textContent}`);
+      call.addEventListener('click', () => callNumber(it.number));
+      row.append(call);
+    }
+    group!.appendChild(row);
   }
 }
+
+/** Bolinha vermelha na aba Recentes: perdidas desde a última vez que a aba foi aberta. */
+async function updateMissedBadge(): Promise<void> {
+  const badge = $('tab-missed');
+  // Com a aba aberta, tudo conta como visto.
+  if (!$('view-historico').hidden) { badge.hidden = true; await chrome.storage.local.set({ [MISSED_SEEN_KEY]: Date.now() }); return; }
+  const { [MISSED_SEEN_KEY]: seen = 0 } = await chrome.storage.local.get(MISSED_SEEN_KEY);
+  const n = histItems.filter((i) => i.direction === 'missed' && histMs(i.timestamp) > (seen as number)).length;
+  badge.textContent = n > 9 ? '9+' : String(n);
+  badge.hidden = !n;
+}
+
+document.querySelectorAll<HTMLButtonElement>('.hist-chip').forEach((b) => {
+  b.addEventListener('click', () => {
+    histFilter = (b.dataset.hf as HistFilter) || 'all';
+    document.querySelectorAll<HTMLButtonElement>('.hist-chip').forEach((x) => {
+      const on = x === b; x.classList.toggle('active', on); x.setAttribute('aria-pressed', String(on));
+    });
+    renderHistory(histItems);
+  });
+});
 async function loadHistory(): Promise<void> {
   const list = $('history-list');
-  list.innerHTML = '<div class="empty">Carregando…</div>';
+  if (!histLoaded) list.innerHTML = '<div class="empty">Carregando…</div>';
   try {
     const items = (await chrome.runtime.sendMessage({ target: 'offscreen', type: 'GET_HISTORY' })) as
       | HistoryItem[]
       | undefined;
     renderHistory(items ?? []);
   } catch {
-    list.innerHTML = '<div class="empty">Conecte o ramal para ver o histórico.</div>';
+    if (!histLoaded) list.innerHTML = '<div class="empty">Conecte o ramal para ver as chamadas recentes.</div>';
   }
 }
+// Carrega em silêncio logo ao abrir, para a bolinha de perdidas aparecer na aba.
+setTimeout(() => { if (!histLoaded) void loadHistory(); }, 1200);
 
 document.querySelectorAll('.tab').forEach((t) => {
   t.addEventListener('click', () => showView((t as HTMLElement).dataset.tab as ViewName));
@@ -365,29 +427,162 @@ let lastRegDetail: string | undefined;
 function renderStatus(status: RegStatus, detail?: string): void {
   lastRegStatus = status;
   lastRegDetail = detail;
-  statusDot.className = `dot dot--${status}`;
-  appbarTitle.textContent = extensionNumber ? `Ramal ${extensionNumber}` : '';
-  statusSub.textContent = STATUS_LABEL[status];
+  appbarTitle.textContent = extensionNumber;
+  renderPresence();
   // Detalhe longo (motivo da falha, "abra o Comunic Chat"…) vai para a faixa abaixo do cabeçalho.
   const note = status === 'registered' ? '' : (detail || (status === 'idle' ? 'Abra o Comunic Chat para conectar o ramal' : ''));
   statusBannerText.textContent = note;
   statusBanner.hidden = !note;
   statusBanner.classList.toggle('banner--error', status === 'failed');
+  statusBanner.classList.toggle('banner--warn', status === 'connecting');
+  statusBanner.classList.toggle('banner--info', status === 'idle');
   callBtn.disabled = status !== 'registered';
 }
 
-// Status fino durante a chamada (cabeçalho).
+// Durante a chamada o status vira Ocupado (vermelho) sozinho; ao desligar volta ao anterior.
 function setHeaderForCall(state: CallState): void {
+  curCall = state;
   if (!state.active) {
     renderStatus(lastRegStatus, lastRegDetail);
     return;
   }
-  const incoming = state.direction === 'inbound' && (state.callStatus === 'ringing' || state.isRing);
-  const label = incoming ? 'Chamada recebida' : (CALL_LABEL[state.callStatus ?? ''] ?? 'Em ligação');
-  statusDot.className = state.callStatus === 'talking' ? 'dot dot--registered' : 'dot dot--connecting';
-  statusSub.textContent = label;
+  renderPresence();
   statusBanner.hidden = true;
 }
+
+// ---------- Status do ramal (pílula do cabeçalho + menu) ----------
+let presence: PresenceState = { ...DEFAULT_PRESENCE };
+let curCall: CallState = { active: false };
+let presBusy = false;
+let pausePicking = false;
+const presenceBtn = $<HTMLButtonElement>('presence-btn');
+const presenceMenu = $('presence-menu');
+const presMsg = $('pres-msg');
+const CHECK_SVG = '<svg class="pres-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 12.75l6 6 9-13.5"/></svg>';
+
+function presenceView(): PresenceView {
+  return effectivePresence(lastRegStatus, curCall, presence);
+}
+
+function renderPresence(): void {
+  const view = presenceView();
+  let label = PRESENCE_LABEL[view];
+  if (view === 'paused' && presence.reasonLabel) label += ` · ${presence.reasonLabel}`;
+  if (view === 'offline' && lastRegStatus === 'failed') label = 'Falha';
+  statusDot.className = `dot dot--${view}`;
+  statusSub.textContent = label;
+  presenceBtn.className = `status-pill pres--${view}`;
+  presenceBtn.title = `Status: ${label}. Clique para alterar.`;
+  if (!presenceMenu.hidden) renderPresenceMenu();
+}
+
+function pauseReasons(): { code?: string; label: string }[] {
+  const pbx = myQueues?.pauseReasons ?? [];
+  // Com motivos cadastrados no PBX, usa os dele (o código vai para a fila); senão, rótulos simples.
+  return pbx.length ? pbx.map((r) => ({ code: r.code, label: r.reason })) : DEFAULT_PAUSE_REASONS.map((label) => ({ label }));
+}
+
+function renderPresenceMenu(): void {
+  const box = $('pres-options');
+  box.innerHTML = '';
+  const canPick = !presence.loggedOut;
+  for (const o of MANUAL_OPTIONS) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'pres-opt';
+    b.setAttribute('role', 'menuitemradio');
+    const checked = canPick && presence.manual === o.value;
+    b.setAttribute('aria-checked', String(checked));
+    b.disabled = !canPick || presBusy;
+    const dot = document.createElement('span'); dot.className = `dot dot--${o.value}`;
+    const txt = document.createElement('span'); txt.className = 'pres-txt';
+    const t = document.createElement('b'); t.textContent = o.label;
+    const h = document.createElement('small');
+    h.textContent = o.value === 'paused' && presence.manual === 'paused' && presence.reasonLabel ? `Motivo: ${presence.reasonLabel}` : o.hint;
+    txt.append(t, h);
+    b.append(dot, txt);
+    if (checked) b.insertAdjacentHTML('beforeend', CHECK_SVG);
+    b.addEventListener('click', () => {
+      if (o.value === 'paused') { pausePicking = !pausePicking; renderPresenceMenu(); return; }
+      pausePicking = false;
+      void setPresence(o.value);
+    });
+    box.appendChild(b);
+  }
+  // Motivos da pausa: aparecem ao tocar em "Em pausa"; escolher um aplica.
+  const reasons = $('pres-reasons');
+  reasons.hidden = !(pausePicking && canPick);
+  reasons.innerHTML = '';
+  if (!reasons.hidden) {
+    const chip = (label: string, code?: string) => {
+      const c = document.createElement('button');
+      c.type = 'button';
+      c.className = 'pres-chip' + (presence.manual === 'paused' && (presence.reasonLabel ?? 'Sem motivo') === label ? ' sel' : '');
+      c.textContent = label;
+      c.disabled = presBusy;
+      c.addEventListener('click', () => { pausePicking = false; void setPresence('paused', code, label === 'Sem motivo' ? undefined : label); });
+      reasons.appendChild(c);
+    };
+    for (const r of pauseReasons()) chip(r.label, r.code);
+    chip('Sem motivo');
+  }
+  const out = $('pres-logout');
+  out.classList.toggle('login', presence.loggedOut);
+  $('pres-logout-label').textContent = presence.loggedOut ? 'Entrar no ramal' : 'Sair do ramal';
+  (out as HTMLButtonElement).disabled = presBusy || (!presence.loggedOut && curCall.active);
+  out.title = !presence.loggedOut && curCall.active ? 'Termine a ligação para sair do ramal' : '';
+}
+
+function openPresenceMenu(open: boolean): void {
+  presenceMenu.hidden = !open;
+  presenceBtn.setAttribute('aria-expanded', String(open));
+  if (open) {
+    pausePicking = false;
+    presMsg.hidden = true;
+    renderPresenceMenu();
+    // Motivos de pausa vêm das filas; carrega se ainda não veio.
+    if (!myQueues) void loadQueues().then(() => { if (!presenceMenu.hidden) renderPresenceMenu(); });
+    presenceMenu.querySelector<HTMLButtonElement>('.pres-opt:not(:disabled), .pres-logout')?.focus();
+  }
+}
+
+function showPresMsg(text: string): void {
+  presMsg.textContent = text;
+  presMsg.hidden = !text;
+}
+
+async function setPresence(manual: ManualPresence, reason?: string, reasonLabel?: string): Promise<void> {
+  if (presBusy) return;
+  presBusy = true;
+  // Mostra na hora; o background confirma (e pausa/retoma as filas).
+  presence = { ...presence, manual, reason: manual === 'paused' ? reason : undefined, reasonLabel: manual === 'paused' ? reasonLabel : undefined };
+  renderPresence();
+  const r = (await chrome.runtime.sendMessage({ target: 'background', type: 'SET_PRESENCE', manual, reason, reasonLabel }).catch(() => null)) as
+    { ok?: boolean; errors?: string[] } | null;
+  presBusy = false;
+  const err = !r ? 'Não consegui mudar o status.' : (r.errors ?? []).join(' · ');
+  if (err) { openPresenceMenu(true); showPresMsg(err); }
+  else openPresenceMenu(false);
+  renderPresence();
+  void loadQueues();
+}
+
+presenceBtn.addEventListener('click', (e) => { e.stopPropagation(); openPresenceMenu(presenceMenu.hidden); });
+presenceMenu.addEventListener('click', (e) => e.stopPropagation());
+document.addEventListener('click', () => { if (!presenceMenu.hidden) openPresenceMenu(false); });
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !presenceMenu.hidden) { openPresenceMenu(false); presenceBtn.focus(); }
+});
+$('pres-logout').addEventListener('click', async () => {
+  if (presBusy) return;
+  presBusy = true;
+  renderPresenceMenu();
+  const type = presence.loggedOut ? 'EXTENSION_LOGIN' : 'EXTENSION_LOGOUT';
+  const r = (await chrome.runtime.sendMessage({ target: 'background', type }).catch(() => null)) as { ok?: boolean; error?: string } | null;
+  presBusy = false;
+  if (!r?.ok) { showPresMsg(r?.error || 'Não deu certo. Tente de novo.'); renderPresenceMenu(); return; }
+  openPresenceMenu(false);
+});
 
 // ---------- Cronômetro / avatar ----------
 function formatElapsed(startMs: number): string {
@@ -520,7 +715,49 @@ function wireBackspace(btn: HTMLButtonElement, input: HTMLInputElement): () => v
   sync();
   return sync;
 }
-const syncBackspace = wireBackspace($<HTMLButtonElement>('backspace-btn'), dialInput);
+const syncBackspaceRaw = wireBackspace($<HTMLButtonElement>('backspace-btn'), dialInput);
+const syncBackspace = (): void => { syncBackspaceRaw(); scheduleMatch(); };
+$('backspace-btn').addEventListener('pointerup', () => setTimeout(scheduleMatch, 0));
+
+// Contato reconhecido abaixo do número (busca nos contatos do Comunic Chat).
+const dialMatch = $<HTMLButtonElement>('dial-match');
+let matchTimer: number | undefined;
+let matchSeq = 0;
+function scheduleMatch(): void {
+  if (matchTimer) clearTimeout(matchTimer);
+  const digits = dialInput.value.replace(/\D/g, '');
+  if (digits.length < 8) { dialMatch.hidden = true; return; }
+  matchTimer = setTimeout(async () => {
+    const seq = ++matchSeq;
+    const resp = (await chrome.runtime.sendMessage({ target: 'background', type: 'CONTACTS_SEARCH', query: digits }).catch(() => null)) as
+      | { items?: Contact[] } | null;
+    if (seq !== matchSeq) return;
+    const hit = (resp?.items ?? []).find((c) => contactNumber(c).endsWith(digits.slice(-8)));
+    if (!hit) { dialMatch.hidden = true; return; }
+    dialMatch.innerHTML = '';
+    const av = document.createElement('span'); av.className = 'dm-av'; av.textContent = initial(hit.name);
+    const nm = document.createElement('span'); nm.className = 'dm-name'; nm.textContent = hit.name || 'Contato';
+    dialMatch.append(av, nm);
+    dialMatch.title = `Contato: ${hit.name}`;
+    dialMatch.hidden = false;
+  }, 400) as unknown as number;
+}
+dialInput.addEventListener('input', scheduleMatch);
+dialMatch.addEventListener('click', () => { if (!callBtn.disabled) callBtn.click(); });
+
+$('paste-btn').addEventListener('click', async () => {
+  try {
+    const text = (await navigator.clipboard.readText()).trim();
+    const clean = text.replace(/[^\d*#+]/g, '');
+    if (!clean) { dialerMsg.textContent = 'Nada para colar.'; return; }
+    dialInput.value = clean;
+    dialerMsg.textContent = '';
+    syncBackspace();
+  } catch {
+    dialInput.focus();
+    dialerMsg.textContent = 'Use Ctrl+V para colar o número.';
+  }
+});
 
 callBtn.addEventListener('click', () => {
   const number = dialInput.value.trim();
@@ -564,7 +801,7 @@ function closeTransfer(): void {
 }
 
 // ----- Diretório de ramais (aba "Ramais" da transferência) -----
-type DirItem = { extension: string; name: string; me?: boolean };
+type DirItem = { extension: string; name: string; me?: boolean; status?: 'online' | 'offline'; mode?: ExtMode | null };
 const transferDir = $('transfer-dir');
 let directory: DirItem[] | null = null;
 let directoryError = '';
@@ -626,6 +863,13 @@ function renderDirectory(): void {
     const av = document.createElement('span'); av.className = 'dir-av'; av.textContent = initial(d.name);
     const nm = document.createElement('span'); nm.className = 'dir-name'; nm.textContent = d.name;
     const ex = document.createElement('span'); ex.className = 'dir-ext'; ex.textContent = d.extension;
+    // Cor do status do colega (Disponível, Ocupado, Ausente/Pausa, Desconectado).
+    if (d.status) {
+      const dot = document.createElement('span');
+      dot.className = `dot dot--${extView(d)}`;
+      dot.title = PRESENCE_LABEL[extView(d)];
+      av.appendChild(dot);
+    }
     b.append(av, nm, ex);
     b.addEventListener('pointerdown', (e) => e.preventDefault());
     b.addEventListener('click', () => pickExtension(d.extension));
@@ -865,6 +1109,9 @@ chrome.runtime.onMessage.addListener((raw: AnyMessage) => {
   if (raw.target !== 'popup') return;
   if (raw.type === 'STATUS') {
     renderStatus(raw.status, raw.detail);
+  } else if (raw.type === 'PRESENCE') {
+    presence = raw.presence;
+    renderPresence();
   } else if (raw.type === 'CALL_STATE') {
     renderCall(raw.state);
   } else if (raw.type === 'SHOW_CALL') {
@@ -900,7 +1147,12 @@ let ctOpenSeq = 0; // descarta a busca de duplicado se a folha foi fechada/reabe
 let ctSearchTimer: number | undefined;
 
 // ----- Ramais da organização (aba Contatos → Ramais) -----
-type ExtItem = { extension: string; name: string; me?: boolean; status?: 'online' | 'offline' };
+type ExtMode = 'available' | 'busy' | 'away' | 'paused';
+type ExtItem = { extension: string; name: string; me?: boolean; status?: 'online' | 'offline'; mode?: ExtMode | null };
+/** Status de um colega: cinza se desconectado; senão a cor do status dele. */
+function extView(e: { status?: 'online' | 'offline'; mode?: ExtMode | null }): PresenceView {
+  return e.status === 'online' ? (e.mode ?? 'available') : 'offline';
+}
 const extList = $('ext-list');
 let cMode: 'contatos' | 'ramais' = 'contatos';
 let extItems: ExtItem[] | null = null;
@@ -942,14 +1194,14 @@ function renderExtensions(): void {
     const av = document.createElement('span'); av.className = 'ext-av'; av.textContent = initial(e.name);
     if (e.status) {
       const dot = document.createElement('span');
-      dot.className = `dot ${e.status === 'online' ? 'dot--registered' : 'dot--idle'}`;
+      dot.className = `dot dot--${extView(e)}`;
       av.appendChild(dot);
     }
     const main = document.createElement('div'); main.className = 'ct-main';
     const nm = document.createElement('div'); nm.className = 'ct-name'; nm.textContent = e.name;
     if (e.me) { const you = document.createElement('span'); you.className = 'ct-you'; you.textContent = 'você'; nm.appendChild(you); }
     const meta = document.createElement('div'); meta.className = 'ct-meta';
-    const st = e.status ? (e.status === 'online' ? ' · Conectado' : ' · Desconectado') : '';
+    const st = e.status ? ` · ${PRESENCE_LABEL[extView(e)]}` : '';
     meta.innerHTML = '';
     const num = document.createElement('span'); num.className = 'ext-num'; num.textContent = `Ramal ${e.extension}`;
     meta.append(num, document.createTextNode(st));
@@ -1606,6 +1858,7 @@ void dzPoll();
   const snap = (await chrome.runtime.sendMessage({ target: 'background', type: 'GET_STATUS' })) as
     | StatusSnapshot
     | undefined;
+  if (snap?.presence) presence = snap.presence;
   renderStatus(snap?.status ?? 'idle', snap?.detail);
   renderCall(snap?.callState ?? { active: false });
 })();

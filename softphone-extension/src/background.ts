@@ -1,6 +1,7 @@
 // Service worker: orquestra. Cria/garante o offscreen, repassa mensagens
 // entre popup e offscreen e guarda o último status de registro e da chamada.
-import type { AnyMessage, CallState, Contact, RegSnapshot, StatusSnapshot, SdkConfig } from './shared/messages';
+import type { AnyMessage, CallState, Contact, ManualPresence, PresenceState, RegSnapshot, StatusSnapshot, SdkConfig } from './shared/messages';
+import { DEFAULT_PRESENCE } from './shared/presence';
 import { toDialable, toPbxNumber, formatBR } from './shared/phone';
 import { BACKEND_URL } from './shared/config';
 import { DEFAULT_AUDIO, type AudioSettings } from './shared/audio';
@@ -223,7 +224,10 @@ function publishCallState(raw: CallState): void {
     callSeen = null;
     chrome.storage.session.remove('callSeen').catch(() => {});
   }
+  const busyChanged = lastCallState.active !== state.active;
   lastCallState = state;
+  // Ocupado (vermelho) é automático: avisa o backend quando a ligação começa e termina.
+  if (busyChanged && lastStatus.status === 'registered') void reportPresence('online', true);
   trackCall(state);
   notifyIncoming(state);
   void updateCallNotification(state);
@@ -380,6 +384,8 @@ async function regSnapshot(): Promise<RegSnapshot> {
 
 async function ensureConnected(reason: string, force = false): Promise<void> {
   if (ensuring) return;
+  // Saiu do ramal pelo menu de status: fica desconectado até entrar de novo.
+  if ((await loadPresence()).loggedOut) return;
   ensuring = true;
   try {
     const reg = await regSnapshot();
@@ -482,10 +488,85 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
 const PRESENCE_ALARM = 'comunic-presence';
 let lastPresence: 'online' | 'offline' | null = null;
 
+// ---------- Status do ramal (Disponível / Ocupado / Ausente / Em pausa / Desconectado) ----------
+// Manual (Disponível, Ausente, Em pausa) fica em storage.local e sobrevive ao navegador.
+// "Saiu do ramal" fica em storage.session: ao reabrir o navegador, conecta sozinho de novo.
+// Ocupado e Desconectado são automáticos (estado da chamada e do registro).
+async function loadPresence(): Promise<PresenceState> {
+  const [{ presence }, { loggedOut }] = await Promise.all([
+    chrome.storage.local.get('presence'),
+    chrome.storage.session.get('loggedOut'),
+  ]);
+  return { ...DEFAULT_PRESENCE, ...(presence ?? {}), loggedOut: !!loggedOut };
+}
+
+async function broadcastPresence(): Promise<PresenceState> {
+  const presence = await loadPresence();
+  broadcastToPopup({ target: 'popup', type: 'PRESENCE', presence });
+  return presence;
+}
+
+/** Pausa (ou retoma) o atendente em todas as filas em que ele está logado. */
+async function pauseMyQueues(pause: boolean, reason?: string): Promise<string[]> {
+  const r = await backendContacts('/v1/me/queues', { method: 'GET' }).catch(() => null) as
+    { queues?: { id: string; number: string; loggedIn: boolean; paused: boolean }[]; error?: string } | null;
+  if (!r || !Array.isArray(r.queues)) return r?.error ? [r.error] : [];
+  const targets = r.queues.filter((q) => q.loggedIn && q.paused !== pause);
+  const errors: string[] = [];
+  for (const q of targets) {
+    const a = await backendContacts(`/v1/me/queues/${encodeURIComponent(q.id)}`, {
+      method: 'POST',
+      body: JSON.stringify({ action: pause ? 'pause' : 'unpause', ...(pause && reason ? { reason } : {}) }),
+    }).catch(() => null) as { ok?: boolean; error?: string } | null;
+    if (!a?.ok) errors.push(`Fila ${q.number}: ${a?.error || 'falhou'}`);
+  }
+  return errors;
+}
+
+async function setManualPresence(manual: ManualPresence, reason?: string, reasonLabel?: string): Promise<{ ok: boolean; errors: string[] }> {
+  const prev = await loadPresence();
+  const next = { manual, ...(manual === 'paused' ? { reason, reasonLabel } : {}) };
+  await chrome.storage.local.set({ presence: next });
+  const errors: string[] = [];
+  // Em pausa = pausado nas filas do PBX. Sair da pausa = retomar nelas.
+  if (manual === 'paused') errors.push(...await pauseMyQueues(true, reason));
+  else if (prev.manual === 'paused') errors.push(...await pauseMyQueues(false));
+  await broadcastPresence();
+  if (lastStatus.status === 'registered') void reportPresence('online', true);
+  return { ok: !errors.length, errors };
+}
+
+async function logoutExtension(): Promise<{ ok: boolean; error?: string }> {
+  const reg = await regSnapshot();
+  if (reg.busy) return { ok: false, error: 'Termine a ligação antes de sair do ramal.' };
+  await chrome.storage.session.set({ loggedOut: true });
+  if (await chrome.offscreen.hasDocument?.()) await chrome.offscreen.closeDocument().catch(() => {});
+  lastPresence = null;
+  void reportPresence('offline', true);
+  lastStatus = { status: 'idle', detail: LOGGED_OUT_MSG };
+  broadcastToPopup({ target: 'popup', type: 'STATUS', ...lastStatus });
+  await broadcastPresence();
+  return { ok: true };
+}
+const LOGGED_OUT_MSG = 'Você saiu do ramal. Entre de novo pelo status no topo.';
+
+async function loginExtension(): Promise<void> {
+  await chrome.storage.session.remove('loggedOut');
+  lastStatus = { status: 'connecting' };
+  broadcastToPopup({ target: 'popup', type: 'STATUS', ...lastStatus });
+  await broadcastPresence();
+  await ensureConnected('entrou no ramal', true);
+}
+
 async function reportPresence(status: 'online' | 'offline', force = false): Promise<void> {
   if (!force && status === lastPresence && status === 'offline') return; // offline não precisa repetir
-  const r = await backendContacts('/v1/presence', { method: 'POST', body: JSON.stringify({ status }) }).catch(() => null);
-  if (r && !r.error) lastPresence = status;
+  const p = await loadPresence();
+  const online = status === 'online' && !p.loggedOut;
+  const body = online
+    ? { status, mode: lastCallState.active ? 'busy' : p.manual, ...(p.manual === 'paused' && p.reasonLabel ? { reason: p.reasonLabel } : {}) }
+    : { status: 'offline' };
+  const r = await backendContacts('/v1/presence', { method: 'POST', body: JSON.stringify(body) }).catch(() => null);
+  if (r && !r.error) lastPresence = online ? 'online' : 'offline';
   if (r && !r.error && 'extension' in r) void followLinkedExtension(r.extension ?? null);
 }
 
@@ -524,8 +605,11 @@ async function presenceTick(): Promise<void> {
   const has = await chrome.offscreen.hasDocument?.();
   let status: string = 'idle';
   if (has) {
-    const r = (await chrome.runtime.sendMessage({ target: 'offscreen', type: 'GET_REG' }).catch(() => null)) as { status?: string } | null;
+    const r = (await chrome.runtime.sendMessage({ target: 'offscreen', type: 'GET_REG' }).catch(() => null)) as RegSnapshot | null;
     status = r?.status ?? 'idle';
+    // O service worker pode ter dormido e esquecido a ligação: Ocupado vem do offscreen.
+    if (r?.callState) lastCallState = withSeenAt(withContactName(r.callState));
+    else if (r && !r.busy && lastCallState.active) lastCallState = { active: false };
   }
   await reportPresence(status === 'registered' ? 'online' : 'offline', status === 'registered');
 }
@@ -728,6 +812,19 @@ chrome.runtime.onMessage.addListener((raw: AnyMessage, sender, sendResponse) => 
         sendResponse(await saveContact(raw.contact));
         return;
       }
+      case 'SET_PRESENCE': {
+        sendResponse(await setManualPresence(raw.manual, raw.reason, raw.reasonLabel));
+        return;
+      }
+      case 'EXTENSION_LOGOUT': {
+        sendResponse(await logoutExtension());
+        return;
+      }
+      case 'EXTENSION_LOGIN': {
+        await loginExtension();
+        sendResponse({ ok: true });
+        return;
+      }
       case 'GET_STATUS': {
         // O Chrome suspende o background e ele esquece o estado: pergunta ao offscreen.
         const reg = await regSnapshot();
@@ -735,7 +832,9 @@ chrome.runtime.onMessage.addListener((raw: AnyMessage, sender, sendResponse) => 
           lastStatus = { status: reg.status, detail: reg.detail ?? (reg.status === lastStatus.status ? lastStatus.detail : undefined) };
         }
         if (reg.callState) lastCallState = withSeenAt(withContactName(reg.callState));
-        sendResponse({ ...lastStatus, callState: lastCallState });
+        const presence = await loadPresence();
+        if (presence.loggedOut && reg.status === 'idle') lastStatus = { status: 'idle', detail: LOGGED_OUT_MSG };
+        sendResponse({ ...lastStatus, callState: lastCallState, presence });
         if (reg.status !== 'registered') ensureConnected('popup aberto');
         return;
       }
