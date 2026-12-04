@@ -23,6 +23,41 @@ const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) 
 const PENCIL_SVG =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16.862 4.487l1.687-1.688a1.875 1.875 0 112.652 2.652L10.582 16.07a4.5 4.5 0 01-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 011.13-1.897l8.931-8.931z"/></svg>';
 
+const PERSON_ADD_SVG =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 19.128a9.38 9.38 0 002.625.372 9.337 9.337 0 004.121-.952 4.125 4.125 0 00-7.533-2.493M15 19.128v-.003c0-1.113-.285-2.16-.786-3.07M15 19.128v.106A12.318 12.318 0 018.624 21c-2.331 0-4.512-.645-6.374-1.766l-.001-.109a6.375 6.375 0 0111.964-3.07M12 6.375a3.375 3.375 0 11-6.75 0 3.375 3.375 0 016.75 0z"/><path d="M19 7.5v6M16 10.5h6"/></svg>';
+
+const USER_SVG =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z"/></svg>';
+const DIR_SVG = {
+  inbound: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M19.5 4.5l-15 15m0 0h11.25m-11.25 0V8.25"/></svg>',
+  outbound: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 19.5l15-15m0 0H8.25m11.25 0v11.25"/></svg>',
+  missed: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18L18 6M6 6l12 12"/></svg>',
+} as const;
+const DIR_LABEL = { inbound: 'Recebida', outbound: 'Feita', missed: 'Perdida' } as const;
+
+// Avatar com iniciais e uma cor fixa por pessoa (mesmo nome → mesma cor).
+function initials(text?: string): string {
+  const parts = (text || '').trim().split(/\s+/).filter((p) => /\p{L}/u.test(p));
+  if (!parts.length) return '';
+  const a = parts[0][0];
+  const b = parts.length > 1 ? parts[parts.length - 1][0] : '';
+  return (a + b).toUpperCase();
+}
+function paintAvatar(el: HTMLElement, name?: string, seed?: string): void {
+  const ini = initials(name);
+  const key = seed || name || '';
+  let h = 0;
+  for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) >>> 0;
+  el.className = el.className.replace(/\bav--\d\b/g, '').trim() + ` av--${key ? h % 6 : 0}`;
+  if (ini) el.textContent = ini; else el.innerHTML = USER_SVG;
+}
+function avatar(name?: string, seed?: string): HTMLElement {
+  const el = document.createElement('span');
+  el.className = 'av';
+  paintAvatar(el, name, seed);
+  return el;
+}
+
 const PHONE_SVG =
   '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M1.5 4.5a3 3 0 013-3h1.372c.86 0 1.61.586 1.819 1.42l1.105 4.423a1.875 1.875 0 01-.694 1.955l-1.293.97c-.135.101-.164.249-.126.352a11.285 11.285 0 006.697 6.697c.103.038.25.009.352-.126l.97-1.293a1.875 1.875 0 011.955-.694l4.423 1.105c.834.209 1.42.959 1.42 1.82V19.5a3 3 0 01-3 3h-2.25C8.552 22.5 1.5 15.448 1.5 6.75V4.5z"/></svg>';
 
@@ -93,6 +128,9 @@ function autoCloseWindow(state: CallState): void {
 
 // ---------- Navegação entre views ----------
 function showView(name: ViewName): void {
+  // Trocar de aba fecha a folha de contato aberta (ela fica por cima de qualquer aba).
+  const sheet = document.getElementById('ct-form');
+  if (sheet) sheet.hidden = true;
   for (const v of VIEWS) $(`view-${v}`).hidden = v !== name;
   document.querySelectorAll('.tab').forEach((t) => {
     t.classList.toggle('active', (t as HTMLElement).dataset.tab === name);
@@ -218,7 +256,12 @@ function formatHistTime(ts: number): string {
   const ms = ts < 1e12 ? ts * 1000 : ts;
   const d = new Date(ms);
   if (Number.isNaN(d.getTime()) || ms === 0) return '';
-  return d.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  const hm = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diff = Math.round((day(new Date()) - day(d)) / 86400000);
+  if (diff === 0) return hm;
+  if (diff === 1) return `ontem ${hm}`;
+  return `${d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })} ${hm}`;
 }
 function formatDur(sec?: number): string {
   if (!sec) return '';
@@ -226,7 +269,14 @@ function formatDur(sec?: number): string {
   const s = (sec % 60).toString().padStart(2, '0');
   return `${m}:${s}`;
 }
+// Recentes: o que está na tela e os nomes salvos daqui (o PBX só conhece o nome na próxima
+// ligação; até lá a linha já mostra o nome que o atendente acabou de cadastrar).
+let lastHistory: HistoryItem[] = [];
+const savedNames = new Map<string, string>();
+const phoneKey = (n?: string): string => (n || '').replace(/\D/g, '').slice(-8);
+
 function renderHistory(items: HistoryItem[]): void {
+  lastHistory = items;
   const list = $('history-list');
   list.innerHTML = '';
   if (!items.length) {
@@ -237,21 +287,29 @@ function renderHistory(items: HistoryItem[]): void {
     const row = document.createElement('div');
     row.className = 'hist-row';
 
+    const kind = it.direction === 'missed' ? 'missed' : it.direction === 'inbound' ? 'inbound' : 'outbound';
+    if (kind === 'missed') row.classList.add('hist-row--missed');
     const dir = document.createElement('span');
-    dir.className = 'hist-dir';
-    if (it.direction === 'missed') { dir.textContent = '✕'; dir.style.color = 'var(--hangup)'; }
-    else if (it.direction === 'inbound') { dir.textContent = '↙'; dir.style.color = '#1d4ed8'; }
-    else { dir.textContent = '↗'; dir.style.color = 'var(--call)'; }
+    dir.className = `hist-ic hist-ic--${kind}`;
+    dir.innerHTML = DIR_SVG[kind];
+    dir.title = DIR_LABEL[kind];
 
     const main = document.createElement('div');
     main.className = 'hist-main';
     const name = document.createElement('div');
     name.className = 'hist-name';
-    name.textContent = it.name || it.number || 'Desconhecido';
+    const pbxName = it.name && it.name !== it.number ? it.name : '';
+    const localName = it.number ? savedNames.get(phoneKey(it.number)) : undefined;
+    // Número sem nome: mostra formatado, (21) 96659-4000, quando é telefone brasileiro.
+    const digits = (it.number || '').replace(/\D/g, '');
+    const prettyNumber = /^\d{10,11}$/.test(digits) ? formatBR(digits) : it.number;
+    name.textContent = pbxName || localName || prettyNumber || 'Desconhecido';
     const meta = document.createElement('div');
     meta.className = 'hist-meta';
     const dur = formatDur(it.talkDuration);
-    meta.textContent = [formatHistTime(it.timestamp), dur].filter(Boolean).join(' · ');
+    const shownName = pbxName || localName;
+    meta.textContent = [DIR_LABEL[kind], formatHistTime(it.timestamp), dur].filter(Boolean).join(' · ');
+    if (shownName && it.number) meta.title = it.number;
     main.append(name, meta);
 
     const call = document.createElement('button');
@@ -262,7 +320,20 @@ function renderHistory(items: HistoryItem[]): void {
       if (it.number) chrome.runtime.sendMessage({ target: 'background', type: 'CALL', number: it.number });
     });
 
-    row.append(dir, main, call);
+    // Salvar o número dos Recentes como contato: abre a folha por cima, já preenchida.
+    const add = document.createElement('button');
+    add.className = 'ct-iconbtn ct-iconbtn--ghost';
+    add.innerHTML = PERSON_ADD_SVG;
+    add.title = 'Salvar como contato';
+    add.setAttribute('aria-label', add.title);
+    if (it.number) {
+      const number = it.number;
+      add.addEventListener('click', () => {
+        openContactForm(undefined, { name: pbxName || localName || '', phone: number.replace(/\D/g, '') });
+      });
+    } else add.disabled = true;
+
+    row.append(dir, main, add, call);
     list.appendChild(row);
   }
 }
@@ -814,7 +885,18 @@ const ctName = $<HTMLInputElement>('ct-name');
 const ctPhone = $<HTMLInputElement>('ct-phone');
 const ctEmail = $<HTMLInputElement>('ct-email');
 const ctMsg = $('ct-msg');
+const ctNote = $('ct-note');
+const ctAvatar = $('ct-avatar');
+const ctHeroName = $('ct-hero-name');
+function refreshSheetHero(): void {
+  const nm = ctName.value.trim();
+  paintAvatar(ctAvatar, nm, nm);
+  ctHeroName.textContent = nm || (ctEditId ? 'Sem nome' : 'Novo contato');
+  $('ct-hero-sub').textContent = ctEditId ? 'Contato do Comunic Chat' : 'Será salvo nos contatos do Comunic Chat';
+}
+function setSheetNote(text: string): void { ctNote.textContent = text; ctNote.hidden = !text; }
 let ctEditId: string | undefined;
+let ctOpenSeq = 0; // descarta a busca de duplicado se a folha foi fechada/reaberta no meio
 let ctSearchTimer: number | undefined;
 
 // ----- Ramais da organização (aba Contatos → Ramais) -----
@@ -883,17 +965,46 @@ function renderExtensions(): void {
   }
 }
 
-function openContactForm(c?: Contact): void {
+// Abre a folha de contato por cima da tela atual (lista de contatos ou Recentes),
+// sem mexer na rolagem da lista. `prefill` vem dos Recentes: número (e nome, se o PBX souber).
+function openContactForm(c?: Contact, prefill?: { name?: string; phone?: string }): void {
   ctEditId = c?.id;
   ctFormTitle.textContent = c?.id ? 'Editar contato' : 'Novo contato';
-  ctName.value = c?.name ?? '';
-  ctPhone.value = c ? contactNumber(c) : '';
+  ctName.value = c?.name ?? prefill?.name ?? '';
+  ctPhone.value = c ? contactNumber(c) : (prefill?.phone ?? '');
   ctEmail.value = c?.email ?? '';
   ctMsg.textContent = '';
+  setSheetNote('');
+  refreshSheetHero();
   ctForm.hidden = false;
-  ctName.focus();
+  ctForm.scrollTop = 0;
+  // Vindo dos Recentes o telefone já está preenchido: o cursor vai para o nome.
+  ctName.focus({ preventScroll: true });
+  const seq = ++ctOpenSeq;
+  if (!c && prefill?.phone) void checkExistingContact(prefill.phone, prefill.name ?? '', seq);
 }
-function closeContactForm(): void { ctForm.hidden = true; ctEditId = undefined; }
+function closeContactForm(): void { ctForm.hidden = true; ctEditId = undefined; ctOpenSeq++; }
+
+// Vindo dos Recentes: se o número já é contato, a folha vira "Editar contato" com os dados
+// dele, em vez de criar um contato duplicado.
+async function checkExistingContact(phone: string, prefillName: string, seq: number): Promise<void> {
+  const key = phoneKey(phone);
+  if (key.length < 8) return; // ramal ou código curto: não procura
+  setSheetNote('Verificando se o número já é contato…');
+  const resp = (await chrome.runtime.sendMessage({ target: 'background', type: 'CONTACTS_SEARCH', query: phone }).catch(() => null)) as
+    | { items?: Contact[]; error?: string }
+    | null;
+  if (seq !== ctOpenSeq || ctForm.hidden) return;
+  const found = resp?.items?.find((x) => phoneKey(contactNumber(x)) === key);
+  if (!found) { setSheetNote(''); return; }
+  ctEditId = found.id;
+  ctFormTitle.textContent = 'Editar contato';
+  // Não apaga o que o atendente já digitou no nome.
+  if (!ctName.value.trim() || ctName.value.trim() === prefillName) ctName.value = found.name ?? '';
+  if (!ctEmail.value.trim()) ctEmail.value = found.email ?? '';
+  refreshSheetHero();
+  setSheetNote('Este número já está nos contatos. As alterações vão para ele.');
+}
 
 // Número limpo para discar: tira o prefixo "+55|" e deixa só dígitos.
 function contactNumber(c: Contact): string {
@@ -928,7 +1039,7 @@ function renderContacts(items: Contact[]): void {
     }
 
     const editB = document.createElement('button');
-    editB.className = 'ct-iconbtn'; editB.title = 'Editar';
+    editB.className = 'ct-iconbtn ct-iconbtn--ghost'; editB.title = 'Editar';
     editB.innerHTML = PENCIL_SVG;
     editB.addEventListener('click', () => openContactForm(c));
 
@@ -942,7 +1053,7 @@ function renderContacts(items: Contact[]): void {
       callB.disabled = true;
     }
 
-    row.append(main, editB, callB);
+    row.append(avatar(c.name, c.name), main, editB, callB);
     ctList.appendChild(row);
   }
 }
@@ -963,6 +1074,12 @@ ctSearch.addEventListener('input', () => {
 });
 $('ct-new').addEventListener('click', () => openContactForm());
 $('ct-cancel').addEventListener('click', closeContactForm);
+$('ct-back').addEventListener('click', closeContactForm);
+ctName.addEventListener('input', refreshSheetHero);
+ctForm.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') { e.preventDefault(); closeContactForm(); }
+  else if (e.key === 'Enter' && (e.target as HTMLElement).tagName === 'INPUT') { e.preventDefault(); $('ct-save').click(); }
+});
 $('ct-save').addEventListener('click', async () => {
   const contact: Contact = {
     id: ctEditId,
@@ -970,15 +1087,25 @@ $('ct-save').addEventListener('click', async () => {
     phoneNumber: ctPhone.value.trim(),
     email: ctEmail.value.trim() || undefined,
   };
-  if (!contact.name) { ctMsg.textContent = 'Informe o nome.'; return; }
-  if (!contact.phoneNumber) { ctMsg.textContent = 'Informe o telefone.'; return; }
-  ctMsg.textContent = 'Salvando…';
-  const resp = (await chrome.runtime.sendMessage({ target: 'background', type: 'CONTACT_SAVE', contact })) as
+  if (!contact.name) { ctMsg.textContent = 'Informe o nome.'; ctName.focus(); return; }
+  if (!contact.phoneNumber) { ctMsg.textContent = 'Informe o telefone.'; ctPhone.focus(); return; }
+  const saveBtn = $<HTMLButtonElement>('ct-save');
+  if (saveBtn.disabled) return;
+  ctMsg.textContent = '';
+  saveBtn.disabled = true;
+  saveBtn.textContent = 'Salvando…';
+  const resp = (await chrome.runtime.sendMessage({ target: 'background', type: 'CONTACT_SAVE', contact }).catch(() => ({ error: 'Falha ao salvar. Tente de novo.' }))) as
     | { error?: string }
     | undefined;
+  saveBtn.disabled = false;
+  saveBtn.textContent = 'Salvar';
   if (resp && resp.error) { ctMsg.textContent = resp.error; return; }
+  const key = phoneKey(contact.phoneNumber);
+  if (key) savedNames.set(key, contact.name);
   closeContactForm();
-  await loadContacts();
+  if (!$('view-historico').hidden) renderHistory(lastHistory);
+  // Só recarrega a lista se ela estiver na tela (vindo dos Recentes, fica nos Recentes).
+  if (!$('view-contatos').hidden && cMode === 'contatos') await loadContacts();
 });
 
 // ---------- CRM: vincular a ligação a um card ----------

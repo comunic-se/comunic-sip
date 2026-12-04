@@ -72,22 +72,14 @@
           <div class="seg" role="tablist"><button class="seg-btn ct-mode active" data-cmode="contatos">Contatos</button><button class="seg-btn ct-mode" data-cmode="ramais">Ramais</button></div>
         </div>
         <div class="ct-top">
-          <input id="ct-search" class="field" type="text" placeholder="Buscar contato…" autocomplete="off" />
+          <div class="search">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"/></svg>
+            <input id="ct-search" class="field search-input" type="text" placeholder="Buscar contato…" autocomplete="off" />
+          </div>
           <button id="ct-new" class="ct-add" title="Novo contato" aria-label="Novo contato"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
         </div>
         <div id="ct-list" class="ct-list"></div>
         <div id="ext-list" class="ct-list" hidden></div>
-        <div id="ct-form" class="ct-form" hidden>
-          <div class="ct-form-title" id="ct-form-title">Novo contato</div>
-          <input id="ct-name" class="field" placeholder="Nome" autocomplete="off" />
-          <input id="ct-phone" class="field" type="tel" inputmode="tel" placeholder="Telefone (com DDD)" autocomplete="off" />
-          <input id="ct-email" class="field" type="email" placeholder="E-mail (opcional)" autocomplete="off" />
-          <div class="actions" style="margin-top:4px">
-            <button id="ct-save" class="btn btn--primary" style="margin-top:0">Salvar</button>
-            <button id="ct-cancel" class="btn btn--hangup">Cancelar</button>
-          </div>
-          <p id="ct-msg" class="dial-msg" style="text-align:left"></p>
-        </div>
       </section>
 
       <!-- HISTÓRICO -->
@@ -150,6 +142,44 @@
         <div class="set-title">Sobre</div>
         <div class="set-about" id="about"></div>
       </section>
+
+      <!-- OVERLAY: NOVO / EDITAR CONTATO (abre por cima da lista, sem rolar a página) -->
+      <div class="overlay ct-sheet" id="ct-form" hidden>
+        <div class="sheet-head">
+          <button id="ct-back" class="sheet-back" type="button" title="Voltar" aria-label="Voltar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M15.75 19.5L8.25 12l7.5-7.5"/></svg></button>
+          <div class="sheet-title" id="ct-form-title">Novo contato</div>
+          <span class="sheet-spacer" aria-hidden="true"></span>
+        </div>
+        <div class="sheet-body">
+          <div class="sheet-hero">
+            <div class="sheet-avatar av" id="ct-avatar"></div>
+            <div class="sheet-hero-text">
+              <div class="sheet-hero-name" id="ct-hero-name">Novo contato</div>
+              <div class="sheet-hero-sub" id="ct-hero-sub">Salvo nos contatos do Comunic Chat</div>
+            </div>
+          </div>
+          <p id="ct-note" class="sheet-note" hidden></p>
+          <div class="sheet-card">
+            <label class="sheet-field">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z"/></svg>
+              <span class="sheet-field-main"><span class="sheet-label">Nome</span><input id="ct-name" placeholder="Nome do contato" autocomplete="off" /></span>
+            </label>
+            <label class="sheet-field">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.25 6.75c0 8.284 6.716 15 15 15h2.25a2.25 2.25 0 002.25-2.25v-1.372c0-.516-.351-.966-.852-1.091l-4.423-1.106c-.44-.11-.902.055-1.173.417l-.97 1.293c-.282.376-.769.542-1.21.38a12.035 12.035 0 01-7.143-7.143c-.162-.441.004-.928.38-1.21l1.293-.97c.363-.271.527-.734.417-1.173L6.963 3.102a1.125 1.125 0 00-1.091-.852H4.5A2.25 2.25 0 002.25 4.5v2.25z"/></svg>
+              <span class="sheet-field-main"><span class="sheet-label">Telefone</span><input id="ct-phone" type="tel" inputmode="tel" placeholder="DDD + número" autocomplete="off" /></span>
+            </label>
+            <label class="sheet-field">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M21.75 6.75v10.5a2.25 2.25 0 01-2.25 2.25h-15a2.25 2.25 0 01-2.25-2.25V6.75m19.5 0A2.25 2.25 0 0019.5 4.5h-15a2.25 2.25 0 00-2.25 2.25m19.5 0v.243a2.25 2.25 0 01-1.07 1.916l-7.5 4.615a2.25 2.25 0 01-2.36 0L3.32 8.91a2.25 2.25 0 01-1.07-1.916V6.75"/></svg>
+              <span class="sheet-field-main"><span class="sheet-label">E-mail <i>(opcional)</i></span><input id="ct-email" type="email" placeholder="nome@empresa.com" autocomplete="off" /></span>
+            </label>
+          </div>
+          <p id="ct-msg" class="sheet-msg"></p>
+        </div>
+        <div class="sheet-foot">
+          <button id="ct-cancel" class="btn btn--ghost" type="button">Cancelar</button>
+          <button id="ct-save" class="btn btn--primary" type="button">Salvar</button>
+        </div>
+      </div>
 
       <!-- OVERLAY: CHAMADA RECEBIDA -->
       <div class="overlay" id="incoming-view" hidden>
