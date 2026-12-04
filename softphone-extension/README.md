@@ -30,6 +30,7 @@ Depois de qualquer alteração: `npm run build` e recarregar a extensão em `chr
 - **Transferência:** abas **Teclado** (igual ao discador, com apagar) e **Ramais** (lista da empresa com busca por nome ou número; digitar uma letra já abre a lista). Se o nome digitado bater com um único ramal, Consultar/Transferir usam esse ramal.
 - **Em ligação:** a barra de abas some.
 - **Visual (0.4.0):** popup 300×468, abas numa doca flutuante com indicador que desliza, onda ao tocar em teclas e botões, listas em cascata, carregamento com linhas-fantasma e telas de chamada animadas (respeita "reduzir movimento" do sistema). Teclado físico: digitar números na aba Teclado vai para o campo; na chamada, com o teclado aberto, manda DTMF.
+- **Rediscagem:** **Ligar** (ou Enter) com o campo vazio preenche o último número discado (`lastDialed`, gravado pelo background em toda discagem; sem ele, a última realizada dos Recentes). O segundo toque liga.
 - **Janela solta:** o botão ao lado da engrenagem abre a extensão numa janela própria (`popup.html#/solta`) que não fecha sozinha; se já estiver aberta, só foca. A janela da extensão (solta ou da chamada) lembra posição e tamanho (`winBounds`).
 - **Presença:** avisa o backend (`POST /v1/presence`) quando o registro muda e a cada minuto (`chrome.alarms`), para o painel mostrar Conectado/Desconectado.
 - **Chamadas:** discador, receber (toque suave + notificação do Chrome com Atender/Recusar), mudo, espera, DTMF, transferência cega e assistida (consulta), histórico (CDR do ramal).
@@ -80,6 +81,7 @@ Cada mensagem leva um `target` (`background`, `offscreen` ou `popup`).
 | Onde | Chave | Conteúdo |
 |---|---|---|
 | `chrome.storage.local` | `pbxURL`, `extension`, `signature`, `signExpiresAt` | Ramal e assinatura entregues pelo backend e o vencimento dela (epoch, segundos) |
+| `chrome.storage.local` | `lastDialed` | Último número discado (rediscagem) |
 | `chrome.storage.local` | `winBounds` | Posição e tamanho da janela da extensão (solta ou da chamada) |
 | `chrome.storage.session` | `uiWindowId` | Id da janela da extensão aberta agora (para salvar `winBounds`) |
 | `chrome.storage.local` | `audio` | Ajustes de áudio (`micId`, `speakerId`, `ringId`, `ringVolume`, `ringEnabled`). O offscreen recebe por `GET_AUDIO`/`AUDIO_SETTINGS` (ele não acessa storage) |

@@ -826,9 +826,22 @@ $('paste-btn').addEventListener('click', async () => {
   }
 });
 
+// Rediscagem: Ligar com o campo vazio traz o último número discado (não liga ainda);
+// o segundo toque liga. Sem registro guardado, usa a última chamada realizada dos Recentes.
+async function redial(): Promise<void> {
+  const { lastDialed } = (await chrome.storage.local.get('lastDialed')) as { lastDialed?: string };
+  const last = lastDialed || histItems.find((i) => i.direction === 'outbound' && i.number)?.number || '';
+  if (!last) { dialerMsg.textContent = 'Nenhum número discado ainda.'; return; }
+  dialInput.value = last;
+  dialInput.focus();
+  bumpDial();
+  syncBackspace();
+  dialerMsg.textContent = '';
+}
+
 callBtn.addEventListener('click', () => {
   const number = dialInput.value.trim();
-  if (!number) return;
+  if (!number) { void redial(); return; }
   dialerMsg.textContent = '';
   chrome.runtime.sendMessage({ target: 'background', type: 'CALL', number });
 });
@@ -857,7 +870,7 @@ document.addEventListener('keydown', (e) => {
   const t = e.target as HTMLElement | null;
   if (t && t !== dialInput && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA')) return;
   e.preventDefault(); // evita que o Enter "clique" a tecla focada e acrescente um dígito
-  if (!dialInput.value.trim()) return;
+  if (!dialInput.value.trim()) { if (!callBtn.disabled) void redial(); return; }
   if (callBtn.disabled) { dialerMsg.textContent = 'Ramal não conectado.'; return; }
   callBtn.click();
 });

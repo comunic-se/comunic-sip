@@ -482,6 +482,7 @@ async function clickToCall(input: string): Promise<{ ok: boolean; error?: string
   if (reg?.status !== 'registered') return { ok: false, error: 'Seu ramal não está conectado. Abra a extensão Comunic.Chat.' };
   if (reg.busy) return { ok: false, error: 'Você já está em uma ligação. Encerre-a antes de ligar para outro número.' };
   sendToOffscreen({ target: 'offscreen', type: 'CALL', number });
+  void chrome.storage.local.set({ lastDialed: number }); // rediscagem
   return { ok: true };
 }
 
@@ -777,6 +778,7 @@ chrome.runtime.onMessage.addListener((raw: AnyMessage, sender, sendResponse) => 
         if (!number) break;
         await ensureOffscreen();
         sendToOffscreen({ target: 'offscreen', type: 'CALL', number });
+        void chrome.storage.local.set({ lastDialed: number }); // rediscagem
         break;
       }
       case 'CALL_ACTION': {
